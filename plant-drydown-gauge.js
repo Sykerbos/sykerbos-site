@@ -14,7 +14,7 @@ export function plantDrydownGauge(view,confirmedSaturation){
   const lowLabel=setupRange?'Setup reference':'Observed low';
   const fullLabel=confirmedFull!==null?'Saturated weight':'Setup full weight';
   const base={low,full,title,lowLabel,fullLabel};
-  const available=view.fresh&&!view.maintenance&&!view.cycle.potRemoved;
+  const available=view.fresh&&!view.maintenance&&!view.sensorFault&&!view.cycle.potRemoved;
   const position=available&&observedSpan!==null?Math.max(0,Math.min(1,(view.latest.w-observedLow)/observedSpan)):null;
   const rate=view.rate;
   const falling=rate>0;
@@ -23,6 +23,7 @@ export function plantDrydownGauge(view,confirmedSaturation){
   const tail=view.cycle.segment.filter(p=>p.t>=view.latest?.t-6*3600000);
   const newLow=late&&tail.length>=3&&tail.slice(-3).every(p=>p.w<=low-1)&&
     tail.slice(1).every((p,i)=>Math.abs(p.w-tail[i].w)<=5);
+  if(view.sensorFault&&view.fresh&&!view.maintenance)return {...base,label:'Check tile',caption:'reading outside range',angle:null,late:false,slowed:false,newLow:false};
   if(view.cycle.potRemoved)return {...base,label:'Pot off',caption:'reading paused',angle:null,late:false,slowed:false,newLow:false};
   if(!available)return {...base,label:view.maintenance?'Paused':'Offline',caption:'reading paused',angle:null,late:false,slowed:false,newLow:false};
   if(setupRange)return {...base,label:reservePercentLabel(view.percent),caption:'setup range',angle:view.angle,late,slowed,newLow};

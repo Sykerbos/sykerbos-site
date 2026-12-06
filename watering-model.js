@@ -1,4 +1,14 @@
+import {grossWeightFault} from './reading-quality.js?v=2';
 export const numberOrNull=v=>v==null||String(v).trim()===''?null:Number.isFinite(Number(v))?Number(v):null;
+// A gross discrepancy needs inspection, not a watering target or automatic tare.
+// Keep ordinary over-full readings visible; this is not a new saturation value.
+export function wateringWeightProblem(weight,{dry=null,wet=null}={}){
+  const mass=numberOrNull(weight),lo=numberOrNull(dry),hi=numberOrNull(wet);
+  if(mass===null)return 'missing';
+  if(grossWeightFault(mass,hi))return 'range';
+  if(mass<Math.max(50,lo===null?0:lo*.5))return 'empty';
+  return null;
+}
 export function referenceReserve(weight,dry,wet){
   const mass=numberOrNull(weight),lo=numberOrNull(dry),hi=numberOrNull(wet);
   const valid=mass!==null&&lo!==null&&hi!==null&&hi>lo;

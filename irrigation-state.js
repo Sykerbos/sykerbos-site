@@ -1,4 +1,4 @@
-import {transientWeightSpikes} from './reading-quality.js?v=1';
+import {transientWeightSpikes} from './reading-quality.js?v=2';
 // Inferred events only: do not count these as validated irrigation cycles.
 const value=v=>v==null||String(v).trim()===''?null:Number.isFinite(Number(v))?Number(v):null;
 const time=r=>Date.parse(r.measured_at||r.created_at);

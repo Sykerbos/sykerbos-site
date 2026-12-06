@@ -1,7 +1,7 @@
 import {reservePercentLabel} from './watering-model.js?v=5';
 import {wateringDisplayRows} from './watering-handoff.js?v=1';
 import {plantAssetFor} from './plant-assets.js';
-import {collectionModel} from './collection-model.js?v=5';
+import {collectionModel} from './collection-model.js?v=6';
 import {collectionDemo} from './collection-demo.js?v=2';
 const $=s=>document.querySelector(s);
 const demo=['collection','watering'].includes(new URLSearchParams(location.search).get('demo'));
@@ -25,7 +25,7 @@ function card(p){
  const m=p.model,v=m.view,asset=plantAssetFor(p),plantLink=demo?'plant.html?demo=watering&collection='+encodeURIComponent(p.id):'plant.html?plant='+encodeURIComponent(p.id),waterLink=demo?'watering.html?demo=1':'watering.html?plant='+encodeURIComponent(p.id);
  const difference=v.abovePreviousLow;
  const comparison=difference===null?'Check your plant':Math.abs(difference)<.05?'At previous low':`${number(Math.abs(difference))} g ${difference>0?'above':'below'} previous low`;
- const estimate=v.previousLow||v.referenceReached?comparison:m.days===null?(m.percent===null?'Following your plant':'Water reserve'):v.state==='low'?'Time for a check':`About ${m.days} day${m.days===1?'':'s'} in reserve`;
+ const estimate=v.sensorFault?'Check the empty tile before watering':v.previousLow||v.referenceReached?comparison:m.days===null?(m.percent===null?'Following your plant':'Water reserve'):v.state==='low'?'Time for a check':`About ${m.days} day${m.days===1?'':'s'} in reserve`;
  const state=m.priority===0?'attention':!v.fresh||v.maintenance?'offline':'growing';
  const last=v.cycle.refill?new Date(v.cycle.refill.at).toLocaleDateString(undefined,{day:'numeric',month:'short'}):null;
  const lastCopy=last?`Watered ${last}`:'Following the current dry-down';

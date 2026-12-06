@@ -12,6 +12,7 @@
 <div id="demo-notice" class="watering-notice" hidden>Demo · Simulated readings</div>
 <section class="watering-title"><h1 id="watering-heading">Water your plant.</h1><p id="plant-name">Loading your plant…</p></section>
 <p id="page-error" class="watering-notice" role="alert" hidden></p>
+<p id="scale-warning" class="watering-notice" role="alert" hidden></p>
 <div class="watering-grid">
 <section class="water-panel plan-panel" aria-label="Watering amount">
 <div id="watering-result" hidden><p class="eyebrow">Session complete</p><h2>All done.</h2><dl class="watering-result-values"><div><dt>Last live weight</dt><dd id="result-weight">—</dd></div><div><dt>Added this session</dt><dd id="result-added">—</dd></div></dl><p class="field-help">Your tile will keep recording the next dry-down.</p></div>
@@ -29,6 +30,7 @@
 <div class="session-metrics"><div><small>Added</small><strong id="added-weight">—</strong></div><div id="remaining-metric"><small>Remaining</small><strong id="remaining-weight">—</strong></div></div>
 <progress id="water-progress" max="100" value="0" aria-label="Progress toward watering target"></progress>
 <p id="pour-message" class="pour-message" role="status">Finding your tile…</p>
+<p class="field-help">Stop at the target or first runoff.</p>
 <div class="session-buttons"><button id="start-watering" class="button" type="button" disabled>Start watering</button><button id="end-watering" class="button button-secondary" type="button">Finish watering</button><a id="done-watering" class="button" href="app.html" hidden>Back to plant →</a><button id="reconnect" class="plain-button" type="button" hidden>Connect tile</button><button id="open-zero" class="plain-button" type="button" hidden>Zero empty tile</button></div>
 </section>
 </div>
@@ -38,5 +40,5 @@
 </div>
 <div id="demo-controls" class="demo-controls" hidden><p>Try the example</p><button type="button" data-add="10">+10 g</button><button type="button" data-add="25">+25 g</button><button type="button" data-add="50">+50 g</button></div>
 </main>
-<script type="module" src="watering.js?v=15"></script>
+<script type="module" src="watering.js?v=16"></script>
 </body></html>

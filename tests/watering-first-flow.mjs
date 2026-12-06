@@ -63,4 +63,18 @@ now+=500;run('receive(619.7)');assert.equal(context.snapshots.length,2);assert.e
 now+=500;run('receive(0)');assert.equal(context.snapshots.length,2);
 run("setContext({nickname:'Pot A',code:'Mini01',mass:620,low:525,high:640});receive(620);");now+=4000;
 el('#end-watering').handlers.click();assert.equal(context.snapshots.length,2);
-console.log('Passed: first watering starts without a goal, gain tracking, drained confirmation, stable fresh save, owner/device scoping, transition to capacity limit, stale/moving save rejection.');
+// A removed pot or gross live fault cannot become a watering target, gain or
+// dashboard handoff. Finishing remains available, including after recovery.
+run("setContext({nickname:'Pot B',code:'Mini02',mass:490.1,high:629});receive(490.1);");
+el('#target-amount').value='100';el('#start-watering').handlers.click();
+assert.equal(run('running'),true);
+run('receive(5891.5)');
+assert.equal(el('#scale-warning').hidden,false);assert.match(el('#pour-message').textContent,/Stop pouring/);
+assert.equal(el('#projected-days').textContent,'—');assert.equal(el('#added-weight').textContent,'—');
+assert.equal(el('#end-watering').disabled,false);
+run('receive(610)');assert.match(el('#pour-message').textContent,/Finish this session/);
+el('#end-watering').handlers.click();assert.equal(run('finishedGain'),null);
+run("setContext({nickname:'Pot B',code:'Mini02',mass:490.1,high:629});receive(0);");
+el('#target-amount').value='100';el('#start-watering').handlers.click();
+assert.equal(run('running'),false);assert.equal(el('#start-watering').disabled,true);
+console.log('Passed: watering completion, gross fault interruption, empty-tile start rejection, and conservative finish recovery.');

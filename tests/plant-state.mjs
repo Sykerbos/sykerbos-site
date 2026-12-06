@@ -103,3 +103,20 @@ assert.ok(Number.isFinite(restoredDial.angle));assert.equal(restoredDial.caption
 assert.equal(reservePercentLabel(plantState(plant,[row(0,525.1)],{now}).percent),'<1%');
 assert.equal(waterPlan({current:519.6,addition:2,dry:525,wet:629,rate:12}).days,null);
 console.log('Passed: plant states, reserve and weight projections, and previous cycle comparison with uninterrupted data.');
+// The actual reported failure: a 490.1 g pot suddenly reports 5891.5 g.
+const faultRows=[...continuous.filter(r=>Date.parse(r.measured_at)<now-20*60000),row(20,490.1),row(0,5891.5)];
+const faultPlant={learned_saturated_g:629,provisional_dry_g:525};
+const fault=plantState(faultPlant,faultRows,{now});
+assert.equal(fault.state,'sensor');assert.equal(fault.sensorFault,true);
+assert.equal(fault.percent,null);assert.equal(fault.days,null);assert.equal(fault.rate,null);
+assert.notEqual(fault.cycle.refill?.after,5891.5);
+assert.equal(plantDrydownGauge(fault,629).label,'Check tile');
+const faultCollection=collectionModel(faultPlant,faultRows,{now});
+assert.equal(faultCollection.label,'Check tile');assert.equal(faultCollection.refill,null);
+assert.ok(faultCollection.chart.hi<1000);
+const faultTrend=plantTrendModel(faultRows,fault);
+assert.ok(faultTrend.hi<1000);assert.equal(faultTrend.forecast.length,0);
+assert.ok(faultTrend.cycles.every(c=>c.startWeight!==5891.5));
+const recovered=plantState(faultPlant,[...faultRows,row(-20,610)],{now:now+20*60000});
+assert.equal(recovered.sensorFault,false);
+assert.equal(faultRows.at(-1).weight_g,5891.5); // Raw history stays intact.

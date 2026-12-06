@@ -1,4 +1,4 @@
-import {transientWeightSpikes} from './reading-quality.js?v=1';
+import {transientWeightSpikes} from './reading-quality.js?v=2';
 // Keep the latest watering visible by default and retain the pot's reference scale.
 const time=r=>Date.parse(r.measured_at||r.created_at);
 const weight=r=>r.weight_g==null||String(r.weight_g).trim()===''?null:Number(r.weight_g);

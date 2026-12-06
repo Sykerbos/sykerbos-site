@@ -1,10 +1,10 @@
 import {collectionDemo} from './collection-demo.js?v=2';
 import {plantAssetFor} from './plant-assets.js';
-import {plantState} from './plant-state.js?v=6';
-import {plantDrydownGauge} from './plant-drydown-gauge.js?v=2';
-import {plantActivity} from './plant-activity.js?v=1';
+import {plantState} from './plant-state.js?v=7';
+import {plantDrydownGauge} from './plant-drydown-gauge.js?v=3';
+import {plantActivity} from './plant-activity.js?v=2';
 import {wateringDisplayRows} from './watering-handoff.js?v=1';
-import {plantTrendModel} from './plant-trend-model.js?v=3';
+import {plantTrendModel} from './plant-trend-model.js?v=4';
 import {plantTrendSvg} from './plant-trend-render.js?v=1';
 
 const $=s=>document.querySelector(s);
@@ -96,14 +96,15 @@ function render(){
   const displayRows=demo?rows:wateringDisplayRows({userId:plant.user_id,plantId:plant.id,deviceId:device.id,deviceCode:device.device_code},rows);
   const view=plantState(plant,displayRows,{maintenance}),cycle=view.cycle;
   $('#plant-status').textContent=maintenance?'Maintenance':view.fresh?'Connected':'Last seen '+age(view.latest?.t);
+  if(view.fresh&&view.sensorFault&&!maintenance)$('#plant-status').textContent='Check tile';
   $('#plant-status').className='status '+(maintenance?'offline':view.fresh?'good':'learning');
-  if(!maintenance&&view.latest?.source==='live-watering')$('#plant-status').textContent='Watered · waiting to sync';
+  if(!maintenance&&!view.sensorFault&&view.latest?.source==='live-watering')$('#plant-status').textContent='Watered · waiting to sync';
   $('#plant-weight').textContent=view.latest?fmt(view.latest.w)+' g':'—';
   $('#plant-temperature').textContent=view.latest?fmt(view.latest.temperature_c)+' °C':'—';
   $('#plant-reading-count').textContent=count.toLocaleString();
-  const summaries={maintenance:'This tile is in maintenance. Historical readings remain available.',removed:'The pot appears removed. Reserve estimates are paused.',stale:'Waiting for a fresh tile reading.',reference:'Dry reference reached. Check your plant.',low:'Low against the saved range. Check the leaves.',refill:'Recently watered. Watching the pot settle and begin its next dry-down.',drying:'Following this watering cycle.'};
+  const summaries={sensor:'Reading outside this pot’s saved range. Check the empty tile before watering.',maintenance:'This tile is in maintenance. Historical readings remain available.',removed:'The pot appears removed. Reserve estimates are paused.',stale:'Waiting for a fresh tile reading.',reference:'Dry reference reached. Check your plant.',low:'Low against the saved range. Check the leaves.',refill:'Recently watered. Watching the pot settle and begin its next dry-down.',drying:'Following this watering cycle.'};
   $('#plant-summary').textContent=summaries[view.state];
-  if(!maintenance&&view.latest?.source==='live-watering')$('#plant-summary').textContent='Latest watering weight · waiting for the next stored reading.';
+  if(!maintenance&&!view.sensorFault&&view.latest?.source==='live-watering')$('#plant-summary').textContent='Latest watering weight · waiting for the next stored reading.';
 
   const gauge=$('#radial-gauge'),dial=plantDrydownGauge(view,plant.learned_saturated_g);
   gauge.dataset.known=String(dial.angle!==null);
@@ -129,8 +130,8 @@ function render(){
   const difference=view.abovePreviousLow;
   const comparison=difference===null?'Dry reference reached':Math.abs(difference)<.05?'At that low now':`${fmt(Math.abs(difference))} g ${difference>0?'above':'below'} that low now`;
   $('#plant-projected-note').textContent=view.previousLow||view.referenceReached?comparison:view.days===null?'Waiting for reliable daily use and references':`${fmt(view.reserve)} g reserve · ${fmt(view.usage.rate)} g/day${view.usage.qualifyingDays<7?' · early estimate':''}`;
-  $('#plant-action-title').textContent={maintenance:'Tile in maintenance.',removed:'Return the pot.',stale:'Waiting for a reading.',reference:'Check your plant.',low:'Check your plant.',refill:'Recently watered.',drying:'Follow the dry-down.'}[view.state];
-  $('#plant-action-copy').textContent={maintenance:'Historical readings remain available while the tile is in maintenance.',removed:'Return the pot to resume water reserve and dry-down readings.',stale:'Reconnect the tile before relying on its current reserve estimate.',reference:view.rate>0?`Still losing ${fmt(view.rate)} g/day. Check the pot before watering.`:'Check the pot before watering.',low:'Check the leaves and pot before watering.',refill:'Let excess water drain. The new dry-down rate appears once enough uninterrupted readings arrive.',drying:'Follow the curve between waterings.'}[view.state];
+  $('#plant-action-title').textContent={sensor:'Check your VyTile.',maintenance:'Tile in maintenance.',removed:'Return the pot.',stale:'Waiting for a reading.',reference:'Check your plant.',low:'Check your plant.',refill:'Recently watered.',drying:'Follow the dry-down.'}[view.state];
+  $('#plant-action-copy').textContent={sensor:'Stop watering. Remove the pot, drain it and inspect the empty tile. Open Water VyTile for zeroing controls.',maintenance:'Historical readings remain available while the tile is in maintenance.',removed:'Return the pot to resume water reserve and dry-down readings.',stale:'Reconnect the tile before relying on its current reserve estimate.',reference:view.rate>0?`Still losing ${fmt(view.rate)} g/day. Check the pot before watering.`:'Check the pot before watering.',low:'Check the leaves and pot before watering.',refill:'Let excess water drain. The new dry-down rate appears once enough uninterrupted readings arrive.',drying:'Follow the curve between waterings.'}[view.state];
   if(dial.late){
     $('#plant-action-title').textContent=dial.newLow?'New observed low.':'Late dry-down.';
     $('#plant-action-copy').textContent=dial.newLow?'Check the leaves and note how the plant looks at this weight.':`${dial.slowed?'Weight loss has slowed to':'Still losing'} ${fmt(view.rate)} g/day. Check the leaves before deciding when to water.`;

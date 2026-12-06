@@ -15,6 +15,12 @@ run("setContext({nickname:'Pot A',code:'Mini01',mass:-5,low:525,high:null,dailyL
 assert.equal(el('#zero-tile').disabled,true);
 el('#empty-tile-confirm').checked=true;el('#empty-tile-confirm').handlers.change();assert.equal(el('#zero-tile').disabled,false);
 run('receive(540)');assert.equal(el('#zero-tile').disabled,true);await el('#zero-tile').handlers.click();assert.equal(requests.length,0);
+assert.equal(el('#open-zero').hidden,false);
+run('wet=629;receive(5891.5)');
+assert.equal(el('#open-zero').hidden,false);assert.equal(el('#zero-tile').disabled,true);
+assert.match(el('#zero-help').textContent,/±50 g/);
+assert.equal(el('#scale-warning').hidden,false);
+await el('#zero-tile').handlers.click();assert.equal(requests.length,0);
 run('receive(-5)');const post=el('#zero-tile').handlers.click();assert.equal(run('zeroing'),true);assert.equal(el('#start-watering').disabled,true);
 assert.equal(requests[0].url,'http://192.168.1.234/tare');assert.equal(requests[0].options.method,'POST');assert.deepEqual(JSON.parse(requests[0].options.body),{device_code:'Mini01',confirm_empty:true});assert.equal(requests[0].options.credentials,'omit');
 requests[0].resolve({status:202,json:async()=>({device_code:'Mini01',tare_id:1,tare_status:'pending'})});await post;assert.equal(run('tareRequestId'),1);

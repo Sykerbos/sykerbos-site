@@ -1,5 +1,5 @@
 import {detectedRefills} from './drydown-evidence.js?v=1';
-import {transientWeightSpikes} from './reading-quality.js?v=1';
+import {transientWeightSpikes} from './reading-quality.js?v=2';
 const HOUR=3600000,DAY=24*HOUR;
 const val=v=>v==null||String(v).trim()===''?null:Number.isFinite(Number(v))?Number(v):null;
 export function dayBoundaries(start,end){

@@ -1,9 +1,9 @@
-import {waterPlan,numberOrNull,localReadingUrl,directSample} from './watering-model.js?v=5';
+import {waterPlan,numberOrNull,localReadingUrl,directSample,wateringWeightProblem} from './watering-model.js?v=6';
 const $=s=>document.querySelector(s),params=new URLSearchParams(location.search),demo=params.get('demo')==='1';
 let current=null,dry=null,wet=null,deviceCode='',running=false,baseline=null,lastWeight=null,lastSampleAt=0,lastSequence=-1,endpoint=null,pollTimer=null,controller=null,connected=false,storageKey=null,connectionGeneration=0,addressKey=null;
 let connectionStore=null,remoteSavedUrl=null,savingConnection=false,saveRetryAt=0;
 let stableSamples=[],savingFullWeight=false;
-let finished=false,finishedGain=null;
+let finished=false,finishedGain=null,sessionInterrupted=false;
 let persistLiveWeight=null,handoffContext=null,liveTemperature=null;
 let zeroing=false,tareSupported=false,tareRequestId=null,tareDeadline=0,zeroResult='';
 const amount=$('#target-amount'),rate=$('#daily-rate');
@@ -19,7 +19,7 @@ function updateSessionControls(){
   $('#watering-heading').textContent=finished?'Watering finished.':'Water your plant.';
   if(finished){
     $('#wet-warning').hidden=true;
-    $('#result-weight').textContent=lastWeight===null?'—':fmt(Math.round(lastWeight),0)+' g';
+    $('#result-weight').textContent=wateringWeightProblem(lastWeight,{dry,wet})?'Not recorded':fmt(Math.round(lastWeight),0)+' g';
     $('#result-added').textContent=finishedGain===null?'Not tracked':fmt(finishedGain)+' g';
     $('#pour-message').textContent='Let excess water drain, then return to your plant.';
     $('#added-weight').textContent=finishedGain===null?'—':fmt(finishedGain)+' g';
@@ -27,7 +27,7 @@ function updateSessionControls(){
   }
 }
 function retainLiveWeight(){
-  if(demo||!persistLiveWeight||!handoffContext||!fresh()||zeroing||lastWeight===null||lastWeight<Math.max(50,dry===null?0:dry*.5))return;
+  if(demo||!persistLiveWeight||!handoffContext||!fresh()||zeroing||sessionInterrupted||wateringWeightProblem(lastWeight,{dry,wet}))return;
   persistLiveWeight(handoffContext,{weight:lastWeight,measuredAt:lastSampleAt,temperature:liveTemperature},{now:Date.now()});
 }
 function stableFullWeight(){
@@ -56,11 +56,27 @@ function updateFirstWatering(){
 }
 function updateZeroControls(){
   const empty=fresh()&&lastWeight!==null&&Math.abs(lastWeight)<=50;
-  $('#open-zero').hidden=!empty||running;$('#open-zero').disabled=zeroing||savingFullWeight;
+  $('#open-zero').hidden=running;$('#open-zero').disabled=zeroing||savingFullWeight;
   $('#zero-tile').disabled=zeroing||running||savingFullWeight||!tareSupported||!empty||!$('#empty-tile-confirm').checked;
   $('#empty-tile-confirm').disabled=zeroing||running||savingFullWeight;
   $('#zero-tile').textContent=zeroing?'Zeroing…':'Zero empty tile';
-  $('#zero-help').textContent=zeroing?'Keep the empty tile still. Saving its zero…':zeroResult||(!fresh()?'Connect your tile to zero it.':!tareSupported?'A tile firmware update is needed to enable zeroing.':!empty?'Remove the pot and saucer first.':'Confirm the tile is empty, then zero it.');
+  $('#zero-help').textContent=zeroing?'Keep the empty tile still. Saving its zero…':zeroResult||(!fresh()?'Connect your tile to zero it.':!tareSupported?'A tile firmware update is needed to enable zeroing.':!empty?$('#empty-tile-confirm').checked?`Empty tile reads ${fmt(lastWeight)} g. Normal zeroing only corrects offsets within ±50 g. Keep it unloaded; inspect and dry the tile before firmware recovery.`:'Remove the pot and saucer, then confirm below. Normal zeroing requires an empty reading within ±50 g.':'Confirm the tile is empty, then zero it.');
+}
+function updateSafetyControls(){
+  const problem=fresh()?wateringWeightProblem(lastWeight,{dry,wet}):'missing';
+  const blocked=problem!==null||sessionInterrupted;
+  $('#scale-warning').hidden=!fresh()||!blocked;
+  $('#scale-warning').textContent=problem==='range'?'Stop pouring. This reading is far outside this pot’s saved range. Remove the pot and check the empty tile.':problem==='empty'?'Pot off or reading too low. Return the drained pot and check its weight before watering.':sessionInterrupted?'Stop pouring. The reading changed unexpectedly during watering. Finish this session and check the tile before starting again.':'';
+  if(blocked){
+    $('#start-watering').disabled=true;
+    $('#use-suggestion').disabled=true;
+    $('#projected-days').textContent='—';
+    if(fresh()){
+      $('#added-weight').textContent='—';$('#remaining-weight').textContent='—';
+      $('#water-progress').value=0;
+      $('#pour-message').textContent=$('#scale-warning').textContent;
+    }
+  }
 }
 function updatePlan(){
   updateZeroControls();
@@ -69,7 +85,7 @@ function updatePlan(){
   $('#watering-target-controls').hidden=first||finished;
   $('#remaining-metric').hidden=first||finished;
   $('#water-progress').hidden=first||finished;
-  if(first){updateFirstWatering();return;}
+  if(first){updateFirstWatering();updateSafetyControls();return;}
   const addition=numberOrNull(amount.value),loss=numberOrNull(rate.value),start=running?baseline:current;
   const plan=waterPlan({current:start,addition,dry,wet,rate:loss});
   const suggestion=waterPlan({current:start,dry,wet,addition:0}).suggested;
@@ -100,9 +116,11 @@ function updatePlan(){
     if(fresh())$('#pour-message').textContent=atCapacity?'Saturated weight reached. Stop pouring.':reached?'Target reached. Stop pouring.':remaining<=10?'Nearly there. Slow down.':'Pour slowly.';
   }
   if(storageKey&&!running&&valid){try{localStorage.setItem(storageKey,amount.value);}catch{}}
+  updateSafetyControls();
 }
 function receive(weight,sampleAge=0){
   lastWeight=weight;lastSampleAt=Date.now()-sampleAge;connected=true;
+  if(running&&wateringWeightProblem(weight,{dry,wet}))sessionInterrupted=true;
   if(stableSamples.length&&lastSampleAt-stableSamples.at(-1).time>1500)stableSamples=[];
   stableSamples.push({weight,time:lastSampleAt});stableSamples=stableSamples.slice(-8);
   if(!running)current=weight;
@@ -216,13 +234,13 @@ $('#zero-tile').addEventListener('click',async()=>{
 
 $('#start-watering').addEventListener('click',()=>{
   const plan=waterPlan({current:lastWeight,addition:amount.value,dry,wet});
-  if(finished||zeroing||!fresh()||(wet!==null&&(!plan.permitted||Number(amount.value)>50000))){updatePlan();return;}
+  if(finished||zeroing||!fresh()||wateringWeightProblem(lastWeight,{dry,wet})||(wet!==null&&(!plan.permitted||Number(amount.value)>50000))){updatePlan();return;}
   baseline=lastWeight;current=lastWeight;running=true;amount.disabled=true;rate.disabled=true;$('#use-suggestion').disabled=true;
   $('#added-weight').textContent='0.0 g';$('#remaining-weight').textContent=fmt(Number(amount.value))+' g';updatePlan();
 });
 $('#end-watering').addEventListener('click',()=>{
   if(finished)return;
-  finishedGain=running&&baseline!==null&&lastWeight!==null?Math.max(0,lastWeight-baseline):null;
+  finishedGain=running&&!sessionInterrupted&&!wateringWeightProblem(lastWeight,{dry,wet})&&baseline!==null&&lastWeight!==null?Math.max(0,lastWeight-baseline):null;
   finished=true;
   retainLiveWeight();
   running=false;amount.disabled=false;rate.disabled=false;
@@ -272,7 +290,7 @@ function updateReferenceNote(provisional){
   $('#reference-note').textContent=wet===null?'Save the drained full weight to set a watering limit.':`Full weight ${fmt(wet,0)} g${dry===null?'':` · ${provisional?'Setup dry weight':'Dry weight'} ${fmt(dry,0)} g`}.`;
 }
 function setContext({nickname,code,mass,low,high,dailyLoss,stamp,experimental=false,key=null,savedConnection=null,usage=null}){
-  finished=false;finishedGain=null;
+  finished=false;finishedGain=null;sessionInterrupted=false;
   stableSamples=[];
   current=numberOrNull(mass);dry=numberOrNull(low);wet=numberOrNull(high);deviceCode=code;storageKey=key;addressKey=key?key+':liveAddress:'+code:null;
   if(addressKey){try{const saved=localStorage.getItem(addressKey)||localStorage.getItem(key+':liveAddress');if(saved)$('#device-url').value=localReadingUrl(saved).href;}catch{}}
@@ -298,7 +316,7 @@ async function init(){
     setContext({nickname:'Kitchen Basil · watering example',code:'DemoTile',mass:615,low:610,high:params.get('first')==='1'?null:735,dailyLoss:18.6,experimental:true});
     tareSupported=true;receive(params.get('zero')==='1'?-5:615);return;
   }
-  const [{supabase},{plantState},{saveWateringWeight}]=await Promise.all([import('./supabase-client.js'),import('./plant-state.js?v=5'),import('./watering-handoff.js?v=1')]);
+  const [{supabase},{plantState},{saveWateringWeight}]=await Promise.all([import('./supabase-client.js'),import('./plant-state.js?v=7'),import('./watering-handoff.js?v=1')]);
   persistLiveWeight=saveWateringWeight;
   const {data:{session}}=await supabase.auth.getSession();
   if(!session){location.replace('account.html');return;}

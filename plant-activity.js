@@ -5,7 +5,7 @@ const duration=hours=>hours<24?Math.round(hours)+' h':Number((hours/24).toFixed(
 export function plantActivity(view,dial,cycles,readings){
   const events=[];
   const {latest,cycle}=view;
-  const active=latest&&view.fresh&&!view.maintenance&&!cycle.potRemoved;
+  const active=latest&&view.fresh&&!view.maintenance&&!view.sensorFault&&!cycle.potRemoved;
   if(active&&dial.late){
     const delta=latest.w-dial.low;
     const place=Math.abs(delta)<.1?'At the observed low':grams(Math.abs(delta))+(delta>0?' above':' below')+' the observed low';
