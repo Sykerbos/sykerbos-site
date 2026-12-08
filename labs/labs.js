@@ -1,6 +1,7 @@
 import { analyze, dateRange, fromLocal, localInput, nearestOutcome, stamp, HOUR, DAY, GAP } from './research.js';
 import { chart, scatter, timeAtPointer } from './charts.js';
 import { readEntries, readTelemetry } from './data.js';
+import { completedDays, weightLoss } from './daily-loss.js';
 
 const $ = selector => document.querySelector(selector);
 const all = selector => [...document.querySelectorAll(selector)];
@@ -151,9 +152,33 @@ function renderEvents() {
   $('#more-events').hidden = events.length <= eventLimit;
 }
 
+function netWeightLabel(grams) {
+  const rounded = Math.round(Math.abs(grams) * 10) / 10;
+  return fixed(rounded) + ' g' + (!rounded ? '' : grams > 0 ? ' lost' : ' gained');
+}
+
+function renderDailyLoss(extended, latest) {
+  const trailing = latest ? weightLoss(extended, latest.t - DAY, latest.t) : {reason: 'No readings in range'};
+  $('#loss').textContent = trailing.grams == null ? '—' : netWeightLabel(trailing.grams);
+  $('#loss-note').textContent = trailing.reason || '24 h ending ' + stamp(latest.t, {month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric'});
+  $('#short-loss').textContent = model.currentRate == null ? '' : 'Recent pace over 6 h · ' + fixed(model.currentRate, 2) + ' g/day';
+  const history = completedDays(extended, range);
+  $('#daily-loss-table').hidden = !history.length;
+  $('#daily-loss-empty').hidden = Boolean(history.length);
+  $('#daily-loss-rows').replaceChildren(...history.map(day => {
+    const row = tag('tr');
+    const date = tag('th', stamp(day.start, {weekday: 'short', month: 'short', day: 'numeric'}));
+    date.scope = 'row';
+    row.append(date, tag('td', day.reason || netWeightLabel(day.grams)));
+    return row;
+  }));
+}
+
+const readingTime = row => Date.parse(row.measured_at || row.created_at);
+
 function renderTelemetry() {
   const oldSelected = inspecting ? model.points[selection]?.t : null;
-  model = analyze(rows);
+  model = analyze(rows.filter(row => readingTime(row) >= range.start && readingTime(row) < range.end));
   const latest = model.points.at(-1);
   const w = model.points.findLast(p => p.w !== null);
   const t = model.points.findLast(p => p.temp !== null);
@@ -161,8 +186,7 @@ function renderTelemetry() {
   $('#weight-note').textContent = w ? (w.flag ? 'Flagged · ' : '') + fmtTime(w.t) : 'No weight in range';
   $('#temperature').textContent = t ? fixed(t.temp) + ' °C' : '—';
   $('#temperature-note').textContent = t ? fmtTime(t.t) : 'No temperature in range';
-  $('#loss').textContent = model.currentRate === null ? '—' : fixed(model.currentRate, 2) + ' g/day';
-  $('#loss-note').textContent = model.currentRate === null ? 'Needs 6 h of usable dry-down' : 'Latest 6 h slope in range';
+  renderDailyLoss(analyze(rows), latest);
   $('#irrigations').textContent = model.events.filter(e => e.kind === 'irrigation').length;
   $('#range-summary').textContent = model.points.length.toLocaleString('en-CA') + ' readings · ' +
     stamp(range.start, {month: 'short', day: 'numeric'}) + ' to ' +
@@ -216,13 +240,14 @@ async function telemetry({reset = false, manual = false} = {}) {
   message('#error', '');
   try {
     const incremental = !reset && !manual && loaded;
-    const result = await readTelemetry(client, selectedDevice.id, requested, {after: incremental ? cursor : null});
+    const extended = {start: requested.start - 4 * HOUR, end: days ? requested.end : requested.end + 2 * HOUR};
+    const result = await readTelemetry(client, selectedDevice.id, extended, {after: incremental ? cursor : null});
     if (token !== generation) return;
     const merged = incremental ? new Map(rows.map(row => [row.id, row])) : new Map();
     for (const row of result.rows) merged.set(row.id, row);
     rows = [...merged.values()].filter(row => {
-      const time = Date.parse(row.measured_at || row.created_at);
-      return time >= requested.start && time < requested.end;
+      const time = readingTime(row);
+      return time >= extended.start && time < extended.end;
     });
     cursor = result.cursor;
     range = requested;
@@ -486,7 +511,7 @@ function lock(text, allowSignin = false) {
   $('#signin').hidden = !allowSignin;
   $('#gate-status').textContent = text;
   resetForms();
-  for (const selector of ['#device', '#note-list', '#prediction-list', '#cycles', '#events', '#correlation']) {
+  for (const selector of ['#device', '#note-list', '#prediction-list', '#cycles', '#events', '#correlation', '#daily-loss-rows']) {
     $(selector).replaceChildren();
   }
   for (const selector of ['#weight', '#weight-note', '#temperature', '#temperature-note', '#loss', '#loss-note', '#reading', '#range-summary']) {

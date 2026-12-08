@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow">
   <meta name="theme-color" content="#183b33">
   <title>Research Observatory · Sykerbos Labs</title>
-  <link rel="stylesheet" href="labs.css?v=2">
+  <link rel="stylesheet" href="labs.css?v=3">
   <link rel="icon" href="../favicon.ico">
 </head>
 <body>
@@ -71,7 +71,7 @@
         <div class="metrics">
           <article class="panel metric"><h2>Last weight</h2><p id="weight">—</p><small id="weight-note">Waiting for readings</small></article>
           <article class="panel metric"><h2>Last temperature</h2><p id="temperature">—</p><small id="temperature-note">Waiting for readings</small></article>
-          <article class="panel metric"><h2>Water-loss rate</h2><p id="loss">—</p><small id="loss-note">6 h dry-down slope</small></article>
+          <article class="panel metric"><h2>24 h weight loss</h2><p id="loss">—</p><small id="loss-note">Waiting for readings</small></article>
           <article class="panel metric"><h2>Irrigation candidates</h2><p id="irrigations">—</p><small>In selected range</small></article>
         </div>
         <div class="analysis-grid">
@@ -105,6 +105,16 @@
             <button class="button" id="more-events" hidden>Show more events</button>
           </section>
         </div>
+        <section class="panel detail daily-loss" aria-labelledby="daily-loss-title">
+          <h2 id="daily-loss-title">Daily weight loss</h2>
+          <p id="short-loss"></p>
+          <p>Completed Pacific days in the selected range, measured from midnight to midnight.</p>
+          <table id="daily-loss-table" hidden>
+            <thead><tr><th scope="col">Day</th><th scope="col">Net change</th></tr></thead>
+            <tbody id="daily-loss-rows"></tbody>
+          </table>
+          <p id="daily-loss-empty" class="empty" hidden>Choose a longer range to see completed days.</p>
+        </section>
         <div class="detail-grid">
           <section class="panel detail" aria-labelledby="cycles-title">
             <h2 id="cycles-title">Dry-down cycles</h2>
@@ -159,6 +169,6 @@
       </section>
     </div>
   </main>
-  <script type="module" src="labs.js?v=2"></script>
+  <script type="module" src="labs.js?v=3"></script>
 </body>
 </html>
