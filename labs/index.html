@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow">
   <meta name="theme-color" content="#183b33">
   <title>Research Observatory · Sykerbos Labs</title>
-  <link rel="stylesheet" href="labs.css?v=5">
+  <link rel="stylesheet" href="labs.css?v=6">
   <link rel="icon" href="../favicon.ico">
 </head>
 <body>
@@ -81,10 +81,19 @@
           <details id="forecast-details" hidden>
             <summary id="forecast-history-label">Forecast history</summary>
             <p id="forecast-totals"></p>
+            <p id="forecast-benchmark"></p>
             <p id="forecast-curve"></p>
+            <div id="forecast-cycles" class="forecast-scroll" tabindex="0" role="region" aria-label="Scores by dry-down cycle" hidden>
+              <table>
+                <caption>Success by dry-down cycle</caption>
+                <thead><tr><th scope="col">Cycle start (PT)</th><th scope="col">Success rate</th><th scope="col">Average error</th><th scope="col">Predicted loss</th><th scope="col">Measured loss</th></tr></thead>
+                <tbody id="forecast-cycle-scores"></tbody>
+              </table>
+            </div>
             <div class="forecast-scroll" tabindex="0" role="region" aria-label="Forecast history table">
               <table>
-                <thead><tr><th scope="col">Target (PT)</th><th scope="col">Start</th><th scope="col">Predicted</th><th scope="col">Actual</th><th scope="col">Error (actual − predicted)</th><th scope="col">Forecast range</th><th scope="col">Observed daily range</th><th scope="col">Temperature range</th><th scope="col">Weight loss %</th><th scope="col">Curve adjustment %</th></tr></thead>
+                <caption>Daily forecasts and actuals</caption>
+                <thead><tr><th scope="col">Target (PT)</th><th scope="col">Start</th><th scope="col">Predicted</th><th scope="col">Actual</th><th scope="col">Error (actual − predicted)</th><th scope="col">Result</th><th scope="col">Forecast range</th><th scope="col">Observed daily range</th><th scope="col">Temperature range</th><th scope="col">Weight loss %</th><th scope="col">Curve adjustment %</th></tr></thead>
                 <tbody id="forecast-history"></tbody>
               </table>
             </div>
@@ -193,6 +202,6 @@
       </section>
     </div>
   </main>
-  <script type="module" src="labs.js?v=5"></script>
+  <script type="module" src="labs.js?v=6"></script>
 </body>
 </html>
