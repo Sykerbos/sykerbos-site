@@ -1,0 +1,533 @@
+import { analyze, dateRange, fromLocal, localInput, nearestOutcome, stamp, HOUR, DAY } from './research.js';
+import { chart, scatter, timeAtPointer } from './charts.js';
+import { readEntries, readTelemetry } from './data.js';
+
+const $ = selector => document.querySelector(selector);
+const all = selector => [...document.querySelectorAll(selector)];
+const fixed = (n, digits = 1) => n == null ? '—' : Number(n).toFixed(digits);
+const signed = n => (n > 0 ? '+' : '') + fixed(n);
+const tag = (name, text, className) => {
+  const node = document.createElement(name);
+  if (text != null) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+};
+const empty = text => tag('p', text, 'empty');
+const button = (text, action) => {
+  const node = tag('button', text, 'button');
+  node.type = 'button';
+  node.addEventListener('click', () => action(node));
+  return node;
+};
+const fmtTime = value => stamp(typeof value === 'number' ? value : Date.parse(value)) + ' PT';
+let client, userId, devices = [], device, generation = 0, entriesGeneration = 0;
+let days = 14, range, custom, rows = [], cursor = null, entries = [], model = analyze([]);
+let loaded = false, loading = false, inspecting = false, selection = -1, eventFilter = 'all', eventLimit = 10;
+let recordError = '', noteEdit = null, activeView = 'overview', frame = 0;
+
+function message(selector, text) {
+  const el = $(selector);
+  el.textContent = text;
+  el.hidden = !text;
+}
+
+function connection(text, state = '') {
+  message('#connection', text);
+  $('#connection').dataset.state = state;
+}
+
+function buttons(group, attribute, value) {
+  all(group + ' button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset[attribute] === String(value))));
+}
+
+function draw() {
+  if (activeView !== 'overview' || !range || !device || $('#workspace').hidden) return;
+  const selected = inspecting ? model.points[selection] : null;
+  chart($('#weight-chart'), range, model, 'w', $('#include-flagged').checked, selected);
+  chart($('#temperature-chart'), range, model, 'temp', true, selected);
+  scatter($('#correlation-chart'), model.pairs);
+}
+
+function redraw() {
+  cancelAnimationFrame(frame);
+  frame = requestAnimationFrame(draw);
+}
+
+function showView() {
+  const target = location.hash.slice(1);
+  activeView = ['overview', 'notebook', 'predictions'].includes(target) ? target : 'overview';
+  $('#workspace').dataset.view = activeView;
+  $('#refresh').textContent = activeView === 'overview' ? 'Refresh readings' : 'Refresh records';
+  all('[data-page]').forEach(el => { el.hidden = el.dataset.page !== activeView; });
+  all('[data-view]').forEach(el => {
+    if (el.dataset.view === activeView) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
+  });
+  if (activeView !== 'overview' && device) void loadRecords();
+  redraw();
+}
+
+function selectPoint(index, active = true) {
+  selection = index;
+  inspecting = active;
+  const p = model.points[index];
+  const scrub = $('#scrub');
+  scrub.max = Math.max(0, model.points.length - 1);
+  scrub.value = Math.max(0, index);
+  scrub.disabled = !model.points.length;
+  const text = p ? [fmtTime(p.t), fixed(p.w) + ' g', fixed(p.temp) + ' °C', p.flag, p.run_id].filter(Boolean).join(' · ') : 'No readings selected.';
+  scrub.setAttribute('aria-valuetext', text);
+  $('#reading').textContent = text;
+  all('#events button[aria-current]').forEach(el => el.removeAttribute('aria-current'));
+  if (p && active) $('#events button[data-time="' + p.t + '"]')?.setAttribute('aria-current', 'true');
+  redraw();
+}
+
+function inspectTime(time) {
+  if (!model.points.length) return;
+  const index = model.points.findIndex(p => p.t >= time);
+  if (index <= 0) {
+    selectPoint(index < 0 ? model.points.length - 1 : 0);
+  } else {
+    const a = model.points[index - 1], b = model.points[index];
+    selectPoint(time - a.t <= b.t - time ? index - 1 : index);
+  }
+}
+
+function renderEvents() {
+  const events = model.events.filter(entry => eventFilter === 'all' || entry.kind === eventFilter).reverse();
+  $('#event-count').textContent = events.length ? events.length + ' events in range' : 'No matching events in range';
+  const list = $('#events');
+  list.replaceChildren();
+  if (!events.length) {
+    list.append(tag('li', 'No events to review.', 'empty'));
+  } else {
+    for (const entry of events.slice(0, eventLimit)) {
+      const li = tag('li');
+      const item = tag('button');
+      item.type = 'button';
+      item.dataset.time = entry.point.t;
+      item.append(tag('span', entry.title, 'event-title ' + entry.kind),
+        tag('span', fmtTime(entry.point.t) + ' · ' + entry.detail, 'event-info'));
+      item.addEventListener('click', () => inspectTime(entry.point.t));
+      li.append(item);
+      list.append(li);
+    }
+  }
+  $('#more-events').hidden = events.length <= eventLimit;
+}
+
+function renderTelemetry() {
+  const oldSelected = inspecting ? model.points[selection]?.t : null;
+  model = analyze(rows);
+  const latest = model.points.at(-1);
+  const w = model.points.findLast(p => p.w !== null);
+  const t = model.points.findLast(p => p.temp !== null);
+  $('#weight').textContent = w ? fixed(w.w) + ' g' : '—';
+  $('#weight-note').textContent = w ? (w.flag ? 'Flagged · ' : '') + fmtTime(w.t) : 'No weight in range';
+  $('#temperature').textContent = t ? fixed(t.temp) + ' °C' : '—';
+  $('#temperature-note').textContent = t ? fmtTime(t.t) : 'No temperature in range';
+  $('#loss').textContent = model.currentRate === null ? '—' : fixed(model.currentRate, 2) + ' g/day';
+  $('#loss-note').textContent = model.currentRate === null ? 'Needs 6 h of usable dry-down' : 'Latest 6 h slope in range';
+  $('#irrigations').textContent = model.events.filter(e => e.kind === 'irrigation').length;
+  $('#range-summary').textContent = model.points.length.toLocaleString('en-CA') + ' readings · ' +
+    stamp(range.start, {month: 'short', day: 'numeric'}) + ' to ' +
+    stamp(range.end - 1, {month: 'short', day: 'numeric'}) + ' · Pacific time';
+  if (!days) connection('Historical range');
+  else if (!latest) connection('No readings in range', 'stale');
+  else if (Date.now() - latest.t > GAP) connection('Waiting for a new upload', 'stale');
+  else connection('Live · checks each minute', 'live');
+
+  renderEvents();
+  if (oldSelected != null && model.points.length) inspectTime(oldSelected);
+  else selectPoint(model.points.length - 1, false);
+
+  const cycles = $('#cycles');
+  cycles.replaceChildren();
+  if (!model.cycles.length) cycles.append(empty('No irrigation-started cycles in this range.'));
+  for (const cycle of [...model.cycles].reverse()) {
+    const item = tag('div', null, 'cycle');
+    const title = tag('div');
+    title.append(tag('strong', fmtTime(cycle.start.t)),
+      tag('small', cycle.status + ' · +' + fixed(cycle.gain) + ' g · ' + fixed((cycle.last.t - cycle.start.t) / HOUR) + ' h'));
+    item.append(title, tag('span', cycle.rate == null ? 'Rate unavailable' : fixed(cycle.rate, 2) + ' g/day', 'event-info'));
+    cycles.append(item);
+  }
+  const total = model.pairs.length;
+  $('#correlation').replaceChildren(tag('p', model.r == null ? total + ' usable windows · correlation unavailable'
+    : 'Pearson r = ' + fixed(model.r, 2) + ' · ' + total + ' windows', 'correlation-stat'));
+  $('#correlation-chart').parentElement.hidden = !total;
+  $('#correlation-chart').setAttribute('aria-label', 'Mean temperature in °C versus water-loss rate in grams per day across ' + total + ' windows');
+  redraw();
+}
+
+async function telemetry({reset = false, manual = false} = {}) {
+  if (!device || (!reset && loading) || (!days && !manual && !reset)) return;
+  const token = reset ? ++generation : generation;
+  const selectedDevice = device;
+  const now = Date.now();
+  const requested = days ? {start: now - days * DAY, end: now + 1} : custom;
+  if (!requested) return;
+  if (reset) {
+    rows = [];
+    cursor = null;
+    inspecting = false;
+    loaded = false;
+    range = requested;
+    renderTelemetry();
+    connection('Loading telemetry');
+  }
+  loading = true;
+  if (manual || reset) $('#refresh').disabled = true;
+  message('#error', '');
+  try {
+    const incremental = !reset && !manual && loaded;
+    const result = await readTelemetry(client, selectedDevice.id, requested, {after: incremental ? cursor : null});
+    if (token !== generation) return;
+    const merged = incremental ? new Map(rows.map(row => [row.id, row])) : new Map();
+    for (const row of result.rows) merged.set(row.id, row);
+    rows = [...merged.values()].filter(row => {
+      const time = Date.parse(row.measured_at || row.created_at);
+      return time >= requested.start && time < requested.end;
+    });
+    cursor = result.cursor;
+    range = requested;
+    loaded = true;
+    renderTelemetry();
+  } catch (error) {
+    if (token !== generation) return;
+    console.error(error);
+    connection('Connection interrupted', 'stale');
+    message('#error', loaded ? 'Could not refresh. Showing the last loaded readings.' : 'Could not load telemetry. ' + (error instanceof Error ? error.message : 'Try refreshing the readings.'));
+  } finally {
+    if (token === generation) {
+      loading = false;
+      $('#refresh').disabled = false;
+    }
+  }
+}
+
+function resetNote() {
+  noteEdit = null;
+  const form = $('#note-form');
+  form.reset();
+  form.elements.when.value = localInput(Date.now());
+  $('#note-heading').textContent = 'Record an observation';
+  $('.cancel').hidden = true;
+}
+
+function resetForms() {
+  resetNote();
+  const prediction = $('#prediction-form');
+  prediction.reset();
+  prediction.elements.when.value = localInput(Date.now() + DAY);
+  message('#record-status', '');
+}
+
+function editObservation(entry) {
+  noteEdit = entry.id;
+  const form = $('#note-form');
+  form.elements.title.value = entry.title;
+  form.elements.body.value = entry.body;
+  form.elements.when.value = localInput(Date.parse(entry.event_at));
+  $('#note-heading').textContent = 'Edit observation';
+  $('.cancel').hidden = false;
+  form.elements.title.focus();
+}
+
+function renderRecords() {
+  if (!device) return;
+  const scope = device.device_code + ' · All saved dates';
+  $('#notebook-scope').textContent = scope;
+  $('#prediction-scope').textContent = scope;
+  for (const [kind, selector, heading] of [
+    ['observation', '#note-list', 'Observations'], ['prediction', '#prediction-list', 'Predictions']
+  ]) {
+    const list = $(selector);
+    list.replaceChildren(tag('h3', heading));
+    if (recordError) list.append(empty(recordError));
+    const items = entries.filter(r => r.kind === kind);
+    if (!items.length && !recordError) list.append(empty('No ' + heading.toLowerCase() + ' saved for this device.'));
+    for (const entry of items) {
+      const item = tag('article', null, 'record');
+      const at = tag('time', null, 'record-meta');
+      at.dateTime = entry.event_at;
+      item.append(tag('h3', entry.title), at, tag('p', entry.body));
+      if (kind === 'observation') {
+        at.textContent = 'Observed ' + fmtTime(entry.event_at);
+        item.append(button('Edit observation', () => editObservation(entry)));
+      } else {
+        at.textContent = 'Target ' + fmtTime(entry.event_at) + ' · Recorded ' + fmtTime(entry.created_at);
+        item.append(tag('p', 'Predicted ' + fixed(entry.predicted_g) + ' g'));
+        if (entry.actual_g !== null) {
+          const delta = Number(entry.actual_g) - Number(entry.predicted_g);
+          item.append(tag('p', 'Actual ' + fixed(entry.actual_g) + ' g · Error ' + signed(delta) + ' g'),
+            tag('time', fmtTime(entry.actual_at), 'record-meta'));
+        } else if (Date.parse(entry.event_at) + HOUR <= Date.now()) {
+          item.append(button('Compare with readings', node => compare(entry, node)));
+        } else {
+          item.append(tag('p', 'Comparison opens ' + fmtTime(Date.parse(entry.event_at) + HOUR), 'record-meta'));
+        }
+      }
+      list.append(item);
+    }
+  }
+}
+
+async function loadRecords() {
+  if (!device) return;
+  const token = ++entriesGeneration;
+  try {
+    const result = await readEntries(client, device.id);
+    if (token !== entriesGeneration) return;
+    entries = result;
+    recordError = '';
+  } catch (error) {
+    if (token !== entriesGeneration) return;
+    console.error(error);
+    recordError = 'Could not load saved records. Reopen this tab to retry.';
+  }
+  renderRecords();
+}
+
+async function compare(entry, node) {
+  const selected = device;
+  node.disabled = true;
+  message('#record-status', 'Looking for a usable reading…');
+  try {
+    const target = Date.parse(entry.event_at);
+    const {rows} = await readTelemetry(client, selected.id, {start: target - 4 * HOUR, end: target + 4 * HOUR});
+    if (device !== selected) return;
+    const outcome = nearestOutcome(analyze(rows).points, target);
+    if (!outcome) {
+      message('#record-status', 'No usable weight within one hour of this target. Check the telemetry or try again after the next upload.');
+      return;
+    }
+    const {data, error} = await client.from('lab_entries').update({
+      actual_g: outcome.w, actual_at: new Date(outcome.t).toISOString(), outcome_reading_id: outcome.id
+    }).eq('id', entry.id).eq('device_id', selected.id).is('outcome_reading_id', null).select('id');
+    if (error) throw error;
+    if (device !== selected) return;
+    message('#record-status', data.length ? 'Outcome saved.' : 'The outcome was already saved.');
+    await loadRecords();
+  } catch (error) {
+    console.error(error);
+    if (device === selected) message('#record-status', 'Could not save the comparison. Try again.');
+  } finally {
+    node.disabled = false;
+  }
+}
+
+async function saveRecord(event, kind) {
+  event.preventDefault();
+  const form = event.currentTarget, selected = device;
+  const editing = kind === 'observation' ? noteEdit : null;
+  const title = form.elements.title.value.trim(), body = form.elements.body.value.trim();
+  const time = fromLocal(form.elements.when.value);
+  if (!title || !body || !Number.isFinite(time)) {
+    message('#record-status', 'Enter a title, text and a valid Pacific date and time.');
+    return;
+  }
+  if (kind === 'prediction' && time <= Date.now()) {
+    message('#record-status', 'Choose a target time in the future.');
+    return;
+  }
+  const submit = form.querySelector('button:not([type])');
+  submit.disabled = true;
+  message('#record-status', 'Saving…');
+  try {
+    const fields = {title, body, event_at: new Date(time).toISOString()};
+    const base = client.from('lab_entries');
+    const query = editing ? base.update(fields).eq('id', editing).eq('device_id', selected.id)
+      : base.insert({...fields, kind, device_id: selected.id, predicted_g: kind === 'prediction' ? form.elements.weight.valueAsNumber : null});
+    const {data, error} = await query.select('id');
+    if (error || !data.length) throw error || Error('No matching entry');
+    if (device !== selected) return;
+    if (kind === 'observation') {
+      resetNote();
+    } else {
+      form.reset();
+      form.elements.when.value = localInput(Date.now() + DAY);
+    }
+    message('#record-status', kind === 'prediction' ? 'Prediction saved.' : 'Observation saved.');
+    await loadRecords();
+  } catch (error) {
+    console.error(error);
+    if (device === selected) message('#record-status', 'Could not save. Your draft is still in the form.');
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+function chooseDevice() {
+  device = devices.find(d => d.id === $('#device').value);
+  if (!device) return;
+  entriesGeneration++;
+  entries = [];
+  recordError = '';
+  eventLimit = 10;
+  resetForms();
+  renderRecords();
+  if (activeView !== 'overview') void loadRecords();
+  void telemetry({reset: true});
+}
+
+function lock(text, allowSignin = false) {
+  generation++;
+  entriesGeneration++;
+  loading = false;
+  device = null;
+  devices = [];
+  entries = [];
+  rows = [];
+  model = analyze([]);
+  $('#workspace').hidden = $('#navigation').hidden = true;
+  $('#signout').hidden = true;
+  $('#gate').hidden = false;
+  $('#reconnect').hidden = true;
+  $('#signin').hidden = !allowSignin;
+  $('#gate-status').textContent = text;
+  resetForms();
+  for (const selector of ['#device', '#note-list', '#prediction-list', '#cycles', '#events', '#correlation']) {
+    $(selector).replaceChildren();
+  }
+  for (const selector of ['#weight', '#weight-note', '#temperature', '#temperature-note', '#loss', '#loss-note', '#reading', '#range-summary']) {
+    $(selector).textContent = '';
+  }
+  for (const canvas of all('canvas')) canvas.width = canvas.width;
+  connection('');
+}
+
+async function open() {
+  lock('Checking your Sykerbos session…');
+  try {
+    if (!client) {
+      ({supabase: client} = await import('../supabase-client.js'));
+      client.auth.onAuthStateChange((event, session) => {
+        if (event === 'SIGNED_OUT' || (userId && session?.user.id !== userId)) {
+          userId = null;
+          lock('Sign in with the Sykerbos account that owns your Minis.', true);
+          if (session?.user && !session.user.is_anonymous) setTimeout(open, 0);
+        }
+      });
+    }
+    const {data: {session}, error} = await client.auth.getSession();
+    if (error) throw error;
+    if (!session?.user || session.user.is_anonymous) {
+      userId = null;
+      lock('Sign in with the Sykerbos account that owns your Minis.', true);
+      return;
+    }
+    userId = session.user.id;
+    const token = generation;
+    const result = await client.from('devices').select('id,device_code,model').ilike('device_code', 'Mini%').order('device_code');
+    if (token !== generation) return;
+    if (result.error) throw result.error;
+    devices = result.data;
+    $('#signout').hidden = false;
+    if (!devices.length) {
+      $('#gate-status').textContent = 'This account has no assigned VyTile Mini. Use the account that owns your research devices.';
+      return;
+    }
+    $('#device').replaceChildren(...devices.map(({id, device_code}) => new Option(device_code, id)));
+    $('#gate').hidden = true;
+    $('#workspace').hidden = $('#navigation').hidden = false;
+    showView();
+    chooseDevice();
+  } catch (error) {
+    console.error(error);
+    $('#gate-status').textContent = 'Could not reach Sykerbos. Try reconnecting.';
+    $('#reconnect').hidden = false;
+  }
+}
+
+$('#signin').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const submit = form.querySelector('button');
+  submit.disabled = true;
+  $('#gate-status').textContent = 'Signing in…';
+  try {
+    const {error} = await client.auth.signInWithPassword({email: form.elements.email.value.trim(), password: form.elements.password.value});
+    if (error) throw error;
+    form.reset();
+    await open();
+  } catch (error) {
+    $('#gate-status').textContent = error.code === 'invalid_credentials' ? 'Email or password not recognised.' : 'Unable to sign in. Check your connection and account.';
+  } finally {
+    submit.disabled = false;
+  }
+});
+$('#signout').addEventListener('click', async () => {
+  const {error} = await client.auth.signOut({scope: 'local'});
+  if (error) message('#error', 'Could not sign out. Try again.');
+});
+$('#reconnect').addEventListener('click', open);
+$('#device').addEventListener('change', chooseDevice);
+$('#ranges').addEventListener('click', event => {
+  const selection = event.target.dataset.range;
+  if (!selection) return;
+  if (selection === 'custom') {
+    const form = $('#custom');
+    form.hidden = false;
+    if (!form.elements.from.value) {
+      form.elements.from.value = localInput(range?.start || Date.now() - 14 * DAY).slice(0, 10);
+      form.elements.through.value = localInput(Math.min(Date.now(), (range?.end || Date.now()) - 1)).slice(0, 10);
+    }
+    form.elements.from.focus();
+    return;
+  }
+  days = Number(selection);
+  buttons('#ranges', 'range', days);
+  $('#custom').hidden = true;
+  void telemetry({reset: true});
+});
+$('#custom').addEventListener('submit', event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  custom = dateRange(form.elements.from.value, form.elements.through.value);
+  if (!custom) {
+    message('#error', 'Choose an ordered date range of up to 120 days.');
+    return;
+  }
+  days = 0;
+  buttons('#ranges', 'range', 'custom');
+  void telemetry({reset: true});
+});
+$('#event-filters').addEventListener('click', event => {
+  if (!event.target.dataset.events) return;
+  eventFilter = event.target.dataset.events;
+  eventLimit = 10;
+  buttons('#event-filters', 'events', eventFilter);
+  renderEvents();
+});
+$('#more-events').addEventListener('click', () => {
+  eventLimit += 10;
+  renderEvents();
+});
+$('#refresh').addEventListener('click', () => {
+  if (activeView === 'overview') void telemetry({manual: true});
+  else void loadRecords();
+});
+$('#include-flagged').addEventListener('change', redraw);
+$('#scrub').addEventListener('input', event => selectPoint(Number(event.target.value)));
+for (const canvas of [$('#weight-chart'), $('#temperature-chart')]) {
+  canvas.addEventListener('pointermove', event => {
+    if (event.pointerType === 'mouse' && range) inspectTime(timeAtPointer(canvas, event, range));
+  });
+  canvas.addEventListener('click', event => {
+    if (range) inspectTime(timeAtPointer(canvas, event, range));
+  });
+}
+$('#note-form').addEventListener('submit', event => saveRecord(event, 'observation'));
+$('#prediction-form').addEventListener('submit', event => saveRecord(event, 'prediction'));
+$('.cancel').addEventListener('click', resetNote);
+window.addEventListener('hashchange', showView);
+window.addEventListener('resize', redraw);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) void telemetry();
+});
+setInterval(() => {
+  if (!document.hidden && activeView === 'overview') void telemetry();
+}, 60000);
+void open();
