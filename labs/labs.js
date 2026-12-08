@@ -1,6 +1,7 @@
 import { analyze, dateRange, fromLocal, localInput, nearestOutcome, stamp, HOUR, DAY, GAP } from './research.js?v=4';
 import { chart, scatter, timeAtPointer } from './charts.js';
-import { readEntries, readEventReviews, readTelemetry } from './data.js?v=4';
+import { readEntries, readEventReviews, readDailyForecasts, readTelemetry } from './data.js?v=5';
+import { describeCurve, forecastTotals } from './forecast.js';
 import { completedDays, weightLoss } from './daily-loss.js';
 
 const $ = selector => document.querySelector(selector);
@@ -26,6 +27,7 @@ let days = 14, range, custom, rows = [], cursor = null, entries = [], model = an
 let loaded = false, loading = false, inspecting = false, selection = -1, eventFilter = 'all', eventLimit = 10;
 let recordError = '', noteEdit = null, activeView = 'overview', frame = 0;
 let noteSource = null, predictionSource = null;
+let forecasts = [], forecastGeneration = 0, forecastStatus = '';
 let eventReviews = [], reviewsReady = false, reviewBusy = false, reviewGeneration = 0;
 
 function message(selector, text) {
@@ -223,6 +225,87 @@ async function saveEventReview(entry, classification, previous) {
       updateReadingActions();
     }
   }
+}
+
+function forecastPercent(value) {
+  return value == null ? '—' : fixed(value, 10) + '%';
+}
+
+function forecastRange(low, high, unit) {
+  return low == null || high == null ? '—' : fixed(low, 2) + '–' + fixed(high, 2) + ' ' + unit;
+}
+
+function forecastSummary(rows) {
+  const totals = forecastTotals(rows);
+  if (!totals.count) return 'Waiting for the first scored day.';
+  return totals.count + ' scored · ' + fixed(totals.predicted, 2) + ' g predicted loss · '
+    + fixed(totals.actual, 2) + ' g measured loss · ' + fixed(totals.absError / totals.count, 2) + ' g average error'
+    + (totals.ranged ? ' · ' + totals.inRange + '/' + totals.ranged + ' in range' : '');
+}
+
+function forecastName(item) {
+  const pots = {Mini01: 'Pot A', Mini02: 'Pot B'};
+  return pots[item.device_code] ? pots[item.device_code] + ' · ' + item.device_code : item.device_code;
+}
+
+function renderForecasts() {
+  const cards = devices.map(item => {
+    const history = forecasts.filter(row => row.device_id === item.id);
+    const latest = history[0];
+    const latestActual = history.find(row => row.status === 'scored');
+    const card = tag('article', null, 'forecast-card');
+    card.append(tag('h3', forecastName(item)));
+    if (latest) {
+      card.append(tag('p', fixed(latest.forecast_g, 2) + ' g predicted', 'forecast-number'),
+        tag('p', 'Target ' + fmtTime(latest.target_at) + ' · Range ' + forecastRange(latest.forecast_min_g, latest.forecast_max_g, 'g')),
+        tag('p', fixed(latest.baseline_g, 2) + ' g start · ' + forecastPercent(latest.weight_loss_pct) + ' expected loss'),
+        tag('p', 'Curve adjustment ' + forecastPercent(latest.adjustment_pct) + ' · ' + latest.cycle_source),
+        tag('p', latestActual ? 'Latest actual ' + fixed(latestActual.actual_g, 2) + ' g · '
+          + signed(latestActual.error_g) + ' g error (' + forecastPercent(latestActual.error_pct) + ')'
+          : latest.reason || 'Awaiting the first actual reading.'),
+        tag('p', forecastSummary(history)));
+    } else {
+      card.append(tag('p', 'Waiting for a fresh reading and an identifiable dry-down.'));
+    }
+    return card;
+  });
+  $('#forecast-status').textContent = forecastStatus || 'The forecast is saved before the 24-hour target and scored as readings arrive.';
+  $('#forecast-cards').replaceChildren(...cards);
+  const history = forecasts.filter(row => row.device_id === device?.id);
+  $('#forecast-details').hidden = !history.length;
+  $('#forecast-history-label').textContent = 'Forecast history · ' + (device?.device_code || '') + ' · latest 60 days';
+  $('#forecast-totals').textContent = forecastSummary(history);
+  $('#forecast-curve').textContent = history.length ? 'Learned loss by stage · ' + describeCurve(history[0].model_curve) : '';
+  $('#forecast-history').replaceChildren(...history.slice(0, 60).map(row => {
+    const item = tag('tr');
+    const target = tag('th', fmtTime(row.target_at));
+    target.scope = 'row';
+    const actual = row.status === 'scored' ? fixed(row.actual_g, 2) + ' g'
+      : row.actual_g != null ? fixed(row.actual_g, 2) + ' g · excluded' : row.reason || 'Pending';
+    item.append(target, tag('td', fixed(row.baseline_g, 2) + ' g'), tag('td', fixed(row.forecast_g, 2) + ' g'),
+      tag('td', actual), tag('td', row.status === 'scored' ? signed(row.error_g) + ' g · ' + forecastPercent(row.error_pct) : '—'),
+      tag('td', forecastRange(row.forecast_min_g, row.forecast_max_g, 'g')),
+      tag('td', forecastRange(row.actual_min_g, row.actual_max_g, 'g')),
+      tag('td', forecastRange(row.temperature_min_c, row.temperature_max_c, '°C')),
+      tag('td', forecastPercent(row.weight_loss_pct)), tag('td', forecastPercent(row.adjustment_pct)));
+    return item;
+  }));
+}
+
+async function refreshForecasts() {
+  if (!devices.length) return;
+  const generation = ++forecastGeneration;
+  try {
+    const result = await readDailyForecasts(client, devices.map(item => item.id));
+    if (generation !== forecastGeneration) return;
+    forecasts = result;
+    forecastStatus = '';
+  } catch (error) {
+    if (generation !== forecastGeneration) return;
+    console.error(error);
+    forecastStatus = 'Could not refresh forecasts. Try Refresh readings.';
+  }
+  renderForecasts();
 }
 
 function netWeightLabel(grams) {
@@ -568,6 +651,7 @@ function chooseDevice() {
   recordError = '';
   eventLimit = 10;
   resetForms();
+  renderForecasts();
   renderRecords();
   void loadRecords();
   void telemetry({reset: true});
@@ -577,6 +661,9 @@ function chooseDevice() {
 function lock(text, allowSignin = false) {
   generation++;
   entriesGeneration++;
+  forecastGeneration++;
+  forecasts = [];
+  forecastStatus = '';
   reviewGeneration++;
   eventReviews = [];
   reviewsReady = reviewBusy = false;
@@ -593,7 +680,7 @@ function lock(text, allowSignin = false) {
   $('#signin').hidden = !allowSignin;
   $('#gate-status').textContent = text;
   resetForms();
-  for (const selector of ['#device', '#note-list', '#prediction-list', '#cycles', '#events', '#correlation', '#daily-loss-rows']) {
+  for (const selector of ['#device', '#note-list', '#prediction-list', '#cycles', '#events', '#correlation', '#daily-loss-rows', '#forecast-cards', '#forecast-history']) {
     $(selector).replaceChildren();
   }
   for (const selector of ['#weight', '#weight-note', '#temperature', '#temperature-note', '#loss', '#loss-note', '#reading', '#range-summary']) {
@@ -639,6 +726,7 @@ async function open() {
     $('#workspace').hidden = $('#navigation').hidden = false;
     showView();
     chooseDevice();
+    void refreshForecasts();
   } catch (error) {
     console.error(error);
     $('#gate-status').textContent = 'Could not reach Sykerbos. Try reconnecting.';
@@ -714,6 +802,7 @@ $('#refresh').addEventListener('click', () => {
   if (activeView === 'overview') {
     void telemetry({manual: true});
     void refreshEventReviews();
+    void refreshForecasts();
   }
   else void loadRecords();
 });
@@ -752,6 +841,9 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) void telemetry();
 });
 setInterval(() => {
-  if (!document.hidden && activeView === 'overview') void telemetry();
+  if (!document.hidden && activeView === 'overview') {
+    void telemetry();
+    void refreshForecasts();
+  }
 }, 60000);
 void open();

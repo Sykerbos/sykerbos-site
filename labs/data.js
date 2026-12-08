@@ -44,3 +44,14 @@ export async function readEventReviews(client, deviceId) {
     if (data.length < pageSize) return reviews;
   }
 }
+
+export async function readDailyForecasts(client, deviceIds) {
+  const entries = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const {data, error} = await client.from('lab_daily_forecasts').select('*').in('device_id', deviceIds)
+      .order('issued_at', {ascending: false}).order('device_id').range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    entries.push(...data);
+    if (data.length < pageSize) return entries;
+  }
+}
