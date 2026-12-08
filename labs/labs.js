@@ -24,6 +24,7 @@ let client, userId, devices = [], device, generation = 0, entriesGeneration = 0;
 let days = 14, range, custom, rows = [], cursor = null, entries = [], model = analyze([]);
 let loaded = false, loading = false, inspecting = false, selection = -1, eventFilter = 'all', eventLimit = 10;
 let recordError = '', noteEdit = null, activeView = 'overview', frame = 0;
+let noteSource = null, predictionSource = null;
 
 function message(selector, text) {
   const el = $(selector);
@@ -63,8 +64,33 @@ function showView() {
     if (el.dataset.view === activeView) el.setAttribute('aria-current', 'page');
     else el.removeAttribute('aria-current');
   });
+  if (activeView === 'overview') message('#record-status', '');
   if (activeView !== 'overview' && device) void loadRecords();
   redraw();
+}
+
+function readingText(point) {
+  return [fmtTime(point.t), fixed(point.w) + ' g', fixed(point.temp) + ' °C', point.flag].filter(Boolean).join(' · ');
+}
+
+function observationAt(time) {
+  return entries.find(entry => entry.kind === 'observation' && Date.parse(entry.event_at) === time);
+}
+
+function eventAt(point) {
+  return point && model.events.find(event => event.point.t === point.t);
+}
+
+function updateReadingActions() {
+  const point = model.points[selection], event = eventAt(point);
+  $('#reading-title').textContent = event?.title || 'Selected reading';
+  $('#log-reading').textContent = point && observationAt(point.t) ? 'Open observation' : event ? 'Review event' : 'Log observation';
+  $('#log-reading').disabled = !point;
+  $('#predict-reading').disabled = !point || point.w === null || Boolean(point.flag);
+  const hint = !point ? 'Choose a reading or event to get started.'
+    : point.flag ? 'Record what happened here. Choose a usable weight reading to start a prediction.'
+    : 'Record what happened, or use this weight as the starting point for a prediction.';
+  $('#reading-hint').textContent = hint;
 }
 
 function selectPoint(index, active = true) {
@@ -75,11 +101,12 @@ function selectPoint(index, active = true) {
   scrub.max = Math.max(0, model.points.length - 1);
   scrub.value = Math.max(0, index);
   scrub.disabled = !model.points.length;
-  const text = p ? [fmtTime(p.t), fixed(p.w) + ' g', fixed(p.temp) + ' °C', p.flag, p.run_id].filter(Boolean).join(' · ') : 'No readings selected.';
+  const text = p ? [readingText(p), p.run_id].filter(Boolean).join(' · ') : 'No readings selected.';
   scrub.setAttribute('aria-valuetext', text);
   $('#reading').textContent = text;
   all('#events button[aria-current]').forEach(el => el.removeAttribute('aria-current'));
   if (p && active) $('#events button[data-time="' + p.t + '"]')?.setAttribute('aria-current', 'true');
+  updateReadingActions();
   redraw();
 }
 
@@ -103,14 +130,21 @@ function renderEvents() {
     list.append(tag('li', 'No events to review.', 'empty'));
   } else {
     for (const entry of events.slice(0, eventLimit)) {
-      const li = tag('li');
-      const item = tag('button');
+      const li = tag('li', null, 'event-row');
+      const item = tag('button', null, 'event-select');
       item.type = 'button';
       item.dataset.time = entry.point.t;
+      if (inspecting && model.points[selection]?.t === entry.point.t) item.setAttribute('aria-current', 'true');
       item.append(tag('span', entry.title, 'event-title ' + entry.kind),
         tag('span', fmtTime(entry.point.t) + ' · ' + entry.detail, 'event-info'));
       item.addEventListener('click', () => inspectTime(entry.point.t));
-      li.append(item);
+      const review = button(observationAt(entry.point.t) ? 'Open note' : 'Review', () => {
+        inspectTime(entry.point.t);
+        startRecord('observation', entry.point, entry);
+      });
+      review.classList.add('event-review');
+      review.setAttribute('aria-label', review.textContent + ' · ' + entry.title + ' · ' + fmtTime(entry.point.t));
+      li.append(item, review);
       list.append(li);
     }
   }
@@ -209,30 +243,84 @@ async function telemetry({reset = false, manual = false} = {}) {
 
 function resetNote() {
   noteEdit = null;
+  noteSource = null;
   const form = $('#note-form');
   form.reset();
   form.elements.when.value = localInput(Date.now());
+  form.elements.body.placeholder = '';
   $('#note-heading').textContent = 'Record an observation';
-  $('.cancel').hidden = true;
+  $('#cancel-note').hidden = true;
+  message('#note-context', '');
+}
+
+function resetPrediction() {
+  predictionSource = null;
+  const form = $('#prediction-form');
+  form.reset();
+  form.elements.when.value = localInput(Date.now() + DAY);
+  form.elements.body.placeholder = '';
+  $('#cancel-prediction').hidden = true;
+  message('#prediction-context', '');
 }
 
 function resetForms() {
   resetNote();
-  const prediction = $('#prediction-form');
-  prediction.reset();
-  prediction.elements.when.value = localInput(Date.now() + DAY);
+  resetPrediction();
   message('#record-status', '');
 }
 
 function editObservation(entry) {
+  resetNote();
   noteEdit = entry.id;
   const form = $('#note-form');
   form.elements.title.value = entry.title;
   form.elements.body.value = entry.body;
   form.elements.when.value = localInput(Date.parse(entry.event_at));
+  noteSource = {time: Date.parse(entry.event_at)};
   $('#note-heading').textContent = 'Edit observation';
-  $('.cancel').hidden = false;
+  $('#cancel-note').textContent = 'Cancel edit';
+  $('#cancel-note').hidden = false;
   form.elements.title.focus();
+}
+
+function startRecord(kind, point, event = null) {
+  if (!point) return;
+  const isNote = kind === 'observation';
+  if (!isNote && (point.w === null || point.flag)) return;
+  const form = $(isNote ? '#note-form' : '#prediction-form');
+  history.pushState(null, '', isNote ? '#notebook' : '#predictions');
+  showView();
+
+  if (form.elements.title.value.trim() || form.elements.body.value.trim() || form.elements.weight?.value) {
+    message('#record-status', 'Your draft is still here. Finish it before starting another from the chart.');
+    form.elements.body.focus();
+    return;
+  }
+  message('#record-status', '');
+  if (isNote) {
+    const saved = observationAt(point.t);
+    if (saved) {
+      editObservation(saved);
+      message('#note-context', readingText(point));
+      return;
+    }
+    resetNote();
+    noteSource = {time: point.t};
+    form.elements.when.value = localInput(point.t);
+    form.elements.title.value = event ? 'Review: ' + event.title : 'Reading observation';
+    form.elements.body.placeholder = event ? 'What happened here? Record what you saw or did.' : 'What did you observe at this reading?';
+    $('#cancel-note').textContent = 'Clear draft';
+    $('#cancel-note').hidden = false;
+    message('#note-context', readingText(point) + (event ? ' · ' + event.detail : ''));
+  } else {
+    resetPrediction();
+    predictionSource = {text: readingText(point)};
+    form.elements.title.value = 'Weight prediction from ' + fixed(point.w) + ' g';
+    form.elements.body.placeholder = 'What do you expect to happen to the weight, and why?';
+    $('#cancel-prediction').hidden = false;
+    message('#prediction-context', 'Baseline · ' + predictionSource.text);
+  }
+  form.elements.body.focus();
 }
 
 function renderRecords() {
@@ -288,6 +376,10 @@ async function loadRecords() {
     recordError = 'Could not load saved records. Reopen this tab to retry.';
   }
   renderRecords();
+  if (range && device) {
+    renderEvents();
+    updateReadingActions();
+  }
 }
 
 async function compare(entry, node) {
@@ -323,7 +415,9 @@ async function saveRecord(event, kind) {
   const form = event.currentTarget, selected = device;
   const editing = kind === 'observation' ? noteEdit : null;
   const title = form.elements.title.value.trim(), body = form.elements.body.value.trim();
-  const time = fromLocal(form.elements.when.value);
+  const enteredTime = form.elements.when.value;
+  const source = kind === 'observation' ? noteSource : predictionSource;
+  const time = kind === 'observation' && source && localInput(source.time) === enteredTime ? source.time : fromLocal(enteredTime);
   if (!title || !body || !Number.isFinite(time)) {
     message('#record-status', 'Enter a title, text and a valid Pacific date and time.');
     return;
@@ -336,7 +430,12 @@ async function saveRecord(event, kind) {
   submit.disabled = true;
   message('#record-status', 'Saving…');
   try {
-    const fields = {title, body, event_at: new Date(time).toISOString()};
+    const recordBody = kind === 'prediction' && source ? body + '\n\nBaseline · ' + source.text : body;
+    if (recordBody.length > 4000) {
+      message('#record-status', 'Shorten the hypothesis to leave room for the baseline.');
+      return;
+    }
+    const fields = {title, body: recordBody, event_at: new Date(time).toISOString()};
     const base = client.from('lab_entries');
     const query = editing ? base.update(fields).eq('id', editing).eq('device_id', selected.id)
       : base.insert({...fields, kind, device_id: selected.id, predicted_g: kind === 'prediction' ? form.elements.weight.valueAsNumber : null});
@@ -346,8 +445,7 @@ async function saveRecord(event, kind) {
     if (kind === 'observation') {
       resetNote();
     } else {
-      form.reset();
-      form.elements.when.value = localInput(Date.now() + DAY);
+      resetPrediction();
     }
     message('#record-status', kind === 'prediction' ? 'Prediction saved.' : 'Observation saved.');
     await loadRecords();
@@ -368,7 +466,7 @@ function chooseDevice() {
   eventLimit = 10;
   resetForms();
   renderRecords();
-  if (activeView !== 'overview') void loadRecords();
+  void loadRecords();
   void telemetry({reset: true});
 }
 
@@ -511,6 +609,11 @@ $('#refresh').addEventListener('click', () => {
 });
 $('#include-flagged').addEventListener('change', redraw);
 $('#scrub').addEventListener('input', event => selectPoint(Number(event.target.value)));
+$('#log-reading').addEventListener('click', () => {
+  const point = model.points[selection];
+  startRecord('observation', point, eventAt(point));
+});
+$('#predict-reading').addEventListener('click', () => startRecord('prediction', model.points[selection]));
 for (const canvas of [$('#weight-chart'), $('#temperature-chart')]) {
   canvas.addEventListener('pointermove', event => {
     if (event.pointerType === 'mouse' && range) inspectTime(timeAtPointer(canvas, event, range));
@@ -521,7 +624,14 @@ for (const canvas of [$('#weight-chart'), $('#temperature-chart')]) {
 }
 $('#note-form').addEventListener('submit', event => saveRecord(event, 'observation'));
 $('#prediction-form').addEventListener('submit', event => saveRecord(event, 'prediction'));
-$('.cancel').addEventListener('click', resetNote);
+$('#cancel-note').addEventListener('click', () => {
+  resetNote();
+  message('#record-status', '');
+});
+$('#cancel-prediction').addEventListener('click', () => {
+  resetPrediction();
+  message('#record-status', '');
+});
 window.addEventListener('hashchange', showView);
 window.addEventListener('resize', redraw);
 document.addEventListener('visibilitychange', () => {
