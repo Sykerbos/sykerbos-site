@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow">
   <meta name="theme-color" content="#183b33">
   <title>Research Observatory · Sykerbos Labs</title>
-  <link rel="stylesheet" href="labs.css?v=3">
+  <link rel="stylesheet" href="labs.css?v=4">
   <link rel="icon" href="../favicon.ico">
 </head>
 <body>
@@ -90,6 +90,11 @@
               <div class="actions">
                 <button type="button" class="button primary" id="log-reading" disabled>Log observation</button>
                 <button type="button" class="button" id="predict-reading" disabled>Make prediction</button>
+                <select id="reading-classification" aria-label="Classify selected reading" disabled>
+                  <option value="">Automatic</option>
+                  <option value="irrigation">Confirm irrigation</option>
+                  <option value="disturbance">Mark disturbance</option>
+                </select>
               </div>
               <p id="reading-hint" class="muted"></p>
             </div>
@@ -102,6 +107,7 @@
               <button type="button" data-events="disturbance">Disturbances</button>
             </div>
             <ol class="events" id="events"></ol>
+            <p id="event-status" class="event-info" role="status" hidden></p>
             <button class="button" id="more-events" hidden>Show more events</button>
           </section>
         </div>
@@ -131,6 +137,7 @@
         </div>
         <details class="panel detail methods">
           <summary>Detection and calculation methods</summary>
+          <p>Confirmed irrigation sets a cycle boundary when the weight is usable. Marking a disturbance excludes the selected weight or grouped disturbance from analysis. Flagged weights remain available to inspect.</p>
           <p>An irrigation candidate is a sustained weight gain of at least 15 g or 3.5% of the previous weight, whichever is larger, with the gain still present in the next reading. Large offsets, isolated jumps, abrupt drops, run changes and gaps over 90 minutes interrupt analysis. The charts retain their timestamps and can display flagged weights.</p>
           <p>Water-loss rates come from a linear fit to weight over time. Weight loss includes evaporation and drainage. Pearson correlation is descriptive and requires at least five usable windows. It does not establish causation.</p>
         </details>
@@ -169,6 +176,6 @@
       </section>
     </div>
   </main>
-  <script type="module" src="labs.js?v=3"></script>
+  <script type="module" src="labs.js?v=4"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
-import { analyze, dateRange, fromLocal, localInput, nearestOutcome, stamp, HOUR, DAY, GAP } from './research.js';
+import { analyze, dateRange, fromLocal, localInput, nearestOutcome, stamp, HOUR, DAY, GAP } from './research.js?v=4';
 import { chart, scatter, timeAtPointer } from './charts.js';
-import { readEntries, readTelemetry } from './data.js';
+import { readEntries, readEventReviews, readTelemetry } from './data.js?v=4';
 import { completedDays, weightLoss } from './daily-loss.js';
 
 const $ = selector => document.querySelector(selector);
@@ -26,6 +26,7 @@ let days = 14, range, custom, rows = [], cursor = null, entries = [], model = an
 let loaded = false, loading = false, inspecting = false, selection = -1, eventFilter = 'all', eventLimit = 10;
 let recordError = '', noteEdit = null, activeView = 'overview', frame = 0;
 let noteSource = null, predictionSource = null;
+let eventReviews = [], reviewsReady = false, reviewBusy = false, reviewGeneration = 0;
 
 function message(selector, text) {
   const el = $(selector);
@@ -82,12 +83,19 @@ function eventAt(point) {
   return point && model.events.find(event => event.point.t === point.t);
 }
 
+function classificationAt(time) {
+  return eventReviews.find(review => Date.parse(review.event_at) === time);
+}
+
 function updateReadingActions() {
   const point = model.points[selection], event = eventAt(point);
   $('#reading-title').textContent = event?.title || 'Selected reading';
   $('#log-reading').textContent = point && observationAt(point.t) ? 'Open observation' : event ? 'Review event' : 'Log observation';
   $('#log-reading').disabled = !point;
   $('#predict-reading').disabled = !point || point.w === null || Boolean(point.flag);
+  const classification = $('#reading-classification');
+  classification.value = classificationAt(point?.t)?.classification ?? '';
+  classification.disabled = !point || !reviewsReady || reviewBusy;
   const hint = !point ? 'Choose a reading or event to get started.'
     : point.flag ? 'Record what happened here. Choose a usable weight reading to start a prediction.'
     : 'Record what happened, or use this weight as the starting point for a prediction.';
@@ -145,11 +153,76 @@ function renderEvents() {
       });
       review.classList.add('event-review');
       review.setAttribute('aria-label', review.textContent + ' · ' + entry.title + ' · ' + fmtTime(entry.point.t));
-      li.append(item, review);
+      const classification = classificationAt(entry.point.t);
+      const select = tag('select');
+      select.setAttribute('aria-label', 'Classification · ' + entry.title + ' · ' + fmtTime(entry.point.t));
+      select.append(new Option('Automatic', ''), new Option('Confirm irrigation', 'irrigation'), new Option('Mark disturbance', 'disturbance'));
+      select.value = classification?.classification ?? '';
+      select.disabled = !reviewsReady || reviewBusy;
+      select.addEventListener('change', () => void saveEventReview(entry, select.value, classification));
+      const actions = tag('div', null, 'event-actions');
+      actions.append(select, review);
+      li.append(item, actions);
       list.append(li);
     }
   }
   $('#more-events').hidden = events.length <= eventLimit;
+}
+
+async function refreshEventReviews() {
+  if (!device || reviewBusy) return;
+  const generation = ++reviewGeneration;
+  try {
+    const saved = await readEventReviews(client, device.id);
+    if (generation !== reviewGeneration) return;
+    eventReviews = saved;
+    reviewsReady = true;
+    message('#event-status', '');
+    if (range) renderTelemetry();
+  } catch (error) {
+    if (generation !== reviewGeneration) return;
+    console.error(error);
+    message('#event-status', 'Could not load saved classifications. Refresh readings to retry.');
+  }
+}
+
+async function saveEventReview(entry, classification, previous) {
+  if (!device || !reviewsReady || reviewBusy) return;
+  const generation = ++reviewGeneration;
+  reviewBusy = true;
+  const key = {user_id: userId, device_id: device.id, event_at: new Date(entry.point.t).toISOString()};
+  const fields = {
+    ...key,
+    through_at: previous?.through_at || new Date(entry.through ?? entry.last?.t ?? entry.point.t).toISOString(),
+    classification
+  };
+  renderEvents();
+  updateReadingActions();
+  message('#event-status', 'Saving classification…');
+  try {
+    const table = client.from('lab_event_reviews');
+    const {error} = await (classification
+      ? table.upsert(fields, {onConflict: 'user_id,device_id,event_at'})
+      : table.delete().match(key));
+    if (generation !== reviewGeneration) return;
+    if (error) throw error;
+    eventReviews = eventReviews.filter(r => Date.parse(r.event_at) !== entry.point.t);
+    if (classification) eventReviews.push(fields);
+    message('#event-status', classification === 'irrigation' ? 'Irrigation confirmed.'
+      : classification === 'disturbance' ? 'Disturbance saved. Affected weights excluded from analysis.'
+        : 'Automatic classification restored.');
+    renderTelemetry();
+  } catch (error) {
+    if (generation !== reviewGeneration) return;
+    console.error(error);
+    message('#event-status', 'Could not save the classification. Try again.');
+  } finally {
+    if (generation === reviewGeneration) {
+      reviewBusy = false;
+      renderEvents();
+      updateReadingActions();
+    }
+  }
 }
 
 function netWeightLabel(grams) {
@@ -178,7 +251,7 @@ const readingTime = row => Date.parse(row.measured_at || row.created_at);
 
 function renderTelemetry() {
   const oldSelected = inspecting ? model.points[selection]?.t : null;
-  model = analyze(rows.filter(row => readingTime(row) >= range.start && readingTime(row) < range.end));
+  model = analyze(rows.filter(row => readingTime(row) >= range.start && readingTime(row) < range.end), eventReviews);
   const latest = model.points.at(-1);
   const w = model.points.findLast(p => p.w !== null);
   const t = model.points.findLast(p => p.temp !== null);
@@ -186,7 +259,7 @@ function renderTelemetry() {
   $('#weight-note').textContent = w ? (w.flag ? 'Flagged · ' : '') + fmtTime(w.t) : 'No weight in range';
   $('#temperature').textContent = t ? fixed(t.temp) + ' °C' : '—';
   $('#temperature-note').textContent = t ? fmtTime(t.t) : 'No temperature in range';
-  renderDailyLoss(analyze(rows), latest);
+  renderDailyLoss(analyze(rows, eventReviews), latest);
   $('#irrigations').textContent = model.events.filter(e => e.kind === 'irrigation').length;
   $('#range-summary').textContent = model.points.length.toLocaleString('en-CA') + ' readings · ' +
     stamp(range.start, {month: 'short', day: 'numeric'}) + ' to ' +
@@ -207,7 +280,8 @@ function renderTelemetry() {
     const item = tag('div', null, 'cycle');
     const title = tag('div');
     title.append(tag('strong', fmtTime(cycle.start.t)),
-      tag('small', cycle.status + ' · +' + fixed(cycle.gain) + ' g · ' + fixed((cycle.last.t - cycle.start.t) / HOUR) + ' h'));
+      tag('small', cycle.status + (cycle.gain === null ? '' : ' · +' + fixed(cycle.gain) + ' g')
+        + ' · ' + fixed((cycle.last.t - cycle.start.t) / HOUR) + ' h'));
     item.append(title, tag('span', cycle.rate == null ? 'Rate unavailable' : fixed(cycle.rate, 2) + ' g/day', 'event-info'));
     cycles.append(item);
   }
@@ -415,7 +489,7 @@ async function compare(entry, node) {
     const target = Date.parse(entry.event_at);
     const {rows} = await readTelemetry(client, selected.id, {start: target - 4 * HOUR, end: target + 4 * HOUR});
     if (device !== selected) return;
-    const outcome = nearestOutcome(analyze(rows).points, target);
+    const outcome = nearestOutcome(analyze(rows, eventReviews).points, target);
     if (!outcome) {
       message('#record-status', 'No usable weight within one hour of this target. Check the telemetry or try again after the next upload.');
       return;
@@ -487,17 +561,25 @@ function chooseDevice() {
   if (!device) return;
   entriesGeneration++;
   entries = [];
+  reviewGeneration++;
+  eventReviews = [];
+  reviewsReady = reviewBusy = false;
+  message('#event-status', '');
   recordError = '';
   eventLimit = 10;
   resetForms();
   renderRecords();
   void loadRecords();
   void telemetry({reset: true});
+  void refreshEventReviews();
 }
 
 function lock(text, allowSignin = false) {
   generation++;
   entriesGeneration++;
+  reviewGeneration++;
+  eventReviews = [];
+  reviewsReady = reviewBusy = false;
   loading = false;
   device = null;
   devices = [];
@@ -629,7 +711,10 @@ $('#more-events').addEventListener('click', () => {
   renderEvents();
 });
 $('#refresh').addEventListener('click', () => {
-  if (activeView === 'overview') void telemetry({manual: true});
+  if (activeView === 'overview') {
+    void telemetry({manual: true});
+    void refreshEventReviews();
+  }
   else void loadRecords();
 });
 $('#include-flagged').addEventListener('change', redraw);
@@ -637,6 +722,10 @@ $('#scrub').addEventListener('input', event => selectPoint(Number(event.target.v
 $('#log-reading').addEventListener('click', () => {
   const point = model.points[selection];
   startRecord('observation', point, eventAt(point));
+});
+$('#reading-classification').addEventListener('change', event => {
+  const point = model.points[selection];
+  if (point) void saveEventReview(eventAt(point) || {point}, event.target.value, classificationAt(point.t));
 });
 $('#predict-reading').addEventListener('click', () => startRecord('prediction', model.points[selection]));
 for (const canvas of [$('#weight-chart'), $('#temperature-chart')]) {
