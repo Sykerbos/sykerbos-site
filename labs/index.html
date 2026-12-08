@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#183b33">
+  <title>Research Observatory · Sykerbos Labs</title>
+  <link rel="stylesheet" href="labs.css">
+  <link rel="icon" href="../favicon.ico">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to workspace</a>
+  <header class="top">
+    <div class="top-inner">
+      <a class="brand" href="../"><img src="../assets/brand/sykerbos-logo-transparent-exact.png" alt="Sykerbos"><span>Labs</span></a>
+      <nav aria-label="Research workspace" id="navigation" hidden>
+        <a href="#overview" data-view="overview" aria-current="page">Observatory</a>
+        <a href="#notebook" data-view="notebook">Notebook</a>
+        <a href="#predictions" data-view="predictions">Predictions</a>
+      </nav>
+      <button id="signout" class="button top-action" type="button" hidden>Sign out</button>
+    </div>
+  </header>
+  <main id="main" class="shell">
+    <section class="intro">
+      <div>
+        <p class="eyebrow">LAB-001 <span>·</span> v0.1</p>
+        <h1>Research Observatory</h1>
+        <p>VyTile Mini telemetry, experiments and predictions.</p>
+      </div>
+      <div id="connection" class="connection" role="status" hidden></div>
+    </section>
+
+    <section id="gate" class="panel gate" aria-labelledby="gate-title">
+      <h2 id="gate-title">Private research workspace</h2>
+      <p id="gate-status" role="status">Checking your Sykerbos session…</p>
+      <form id="signin" hidden>
+        <label>Email<input type="email" name="email" autocomplete="username" required></label>
+        <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+        <button class="button primary">Sign in</button>
+      </form>
+      <button class="button" id="reconnect" hidden>Retry connection</button>
+      <noscript>Enable JavaScript to sign in and load the observatory.</noscript>
+    </section>
+
+    <div id="workspace" hidden>
+      <section class="controls panel" aria-label="Telemetry filters">
+        <label>Device<select id="device"></select></label>
+        <div id="ranges">
+          <span class="field-label">Time range</span>
+          <div class="segments" aria-label="Time range">
+            <button type="button" data-range="1">24 h</button>
+            <button type="button" data-range="7">7 days</button>
+            <button type="button" data-range="14" aria-pressed="true">14 days</button>
+            <button type="button" data-range="30">30 days</button>
+            <button type="button" data-range="custom">Custom</button>
+          </div>
+        </div>
+        <button type="button" class="button refresh" id="refresh">Refresh readings</button>
+        <form id="custom" hidden>
+          <label>From <input type="date" name="from" required></label>
+          <label>Through <input type="date" name="through" required></label>
+          <button class="button">Apply dates</button>
+          <small>Pacific time · Up to 120 days</small>
+        </form>
+      </section>
+      <p id="error" class="notice" role="alert" hidden></p>
+      <section id="overview" data-page="overview" aria-label="Observatory">
+        <div class="metrics">
+          <article class="panel metric"><h2>Last weight</h2><p id="weight">—</p><small id="weight-note">Waiting for readings</small></article>
+          <article class="panel metric"><h2>Last temperature</h2><p id="temperature">—</p><small id="temperature-note">Waiting for readings</small></article>
+          <article class="panel metric"><h2>Water-loss rate</h2><p id="loss">—</p><small id="loss-note">6 h dry-down slope</small></article>
+          <article class="panel metric"><h2>Irrigation candidates</h2><p id="irrigations">—</p><small>In selected range</small></article>
+        </div>
+        <div class="analysis-grid">
+          <section class="panel telemetry" aria-labelledby="telemetry-title">
+            <div class="section-head">
+              <div><h2 id="telemetry-title">Telemetry</h2><p id="range-summary">Weight and temperature</p></div>
+              <label class="check"><input type="checkbox" id="include-flagged"> Show flagged weights</label>
+            </div>
+            <div class="plot"><canvas id="weight-chart" aria-label="Weight history in grams" role="img"></canvas></div>
+            <div class="plot"><canvas id="temperature-chart" aria-label="Temperature history in degrees Celsius" role="img"></canvas></div>
+            <div class="legend"><span class="green">Weight · g</span><span class="purple">Temperature · °C</span><span class="blue">Irrigation candidate</span><span class="orange">Disturbance</span></div>
+            <label class="scrub">Inspect reading<input type="range" min="0" max="0" value="0" id="scrub" disabled></label>
+            <p id="reading" class="reading">No readings selected.</p>
+          </section>
+          <section class="panel findings" aria-labelledby="findings-title">
+            <div class="section-head"><div><h2 id="findings-title">Event log</h2><p id="event-count">Review candidate events</p></div></div>
+            <div id="event-filters" class="segments" aria-label="Event filter">
+              <button type="button" data-events="all" aria-pressed="true">All</button>
+              <button type="button" data-events="irrigation">Irrigation</button>
+              <button type="button" data-events="disturbance">Disturbances</button>
+            </div>
+            <ol class="events" id="events"></ol>
+            <button class="button" id="more-events" hidden>Show more events</button>
+          </section>
+        </div>
+        <div class="detail-grid">
+          <section class="panel detail" aria-labelledby="cycles-title">
+            <h2 id="cycles-title">Dry-down cycles</h2>
+            <p>Segments start at inferred irrigation. Rates exclude the first 2 h of settling and stop at data interruptions.</p>
+            <div id="cycles"></div>
+          </section>
+          <section class="panel detail" aria-labelledby="correlation-title">
+            <h2 id="correlation-title">Environment &amp; water loss</h2>
+            <p>Temperature versus water-loss rate across non-overlapping 6 h dry-down windows.</p>
+            <div id="correlation"></div>
+            <div class="plot correlation-plot" hidden><canvas id="correlation-chart" role="img" aria-label="Scatter plot of temperature and water-loss rate"></canvas></div>
+            <dl class="channels"><div><dt>Humidity</dt><dd>Not collected</dd></div><div><dt>VPD</dt><dd>Requires humidity</dd></div><div><dt>Battery</dt><dd>Not collected</dd></div></dl>
+          </section>
+        </div>
+        <details class="panel detail methods">
+          <summary>Detection and calculation methods</summary>
+          <p>An irrigation candidate is a sustained weight gain of at least 15 g or 3.5% of the previous weight, whichever is larger, with the gain still present in the next reading. Large offsets, isolated jumps, abrupt drops, run changes and gaps over 90 minutes interrupt analysis. The charts retain their timestamps and can display flagged weights.</p>
+          <p>Water-loss rates come from a linear fit to weight over time. Weight loss includes evaporation and drainage. Pearson correlation is descriptive and requires at least five usable windows. It does not establish causation.</p>
+        </details>
+      </section>
+      <section id="notebook" data-page="notebook" class="records" aria-labelledby="notebook-title" hidden>
+        <div class="section-head"><div><h2 id="notebook-title">Experiment notebook</h2><p id="notebook-scope"></p></div></div>
+        <div class="record-grid">
+          <form id="note-form" class="panel entry">
+            <h3 id="note-heading">Record an observation</h3>
+            <label>Title<input name="title" maxlength="120" required></label>
+            <label>Observed at (Pacific)<input name="when" type="datetime-local" required></label>
+            <label>Observation<textarea name="body" rows="5" maxlength="4000" required></textarea></label>
+            <div class="actions"><button class="button primary">Save observation</button><button type="button" class="button cancel" hidden>Cancel edit</button></div>
+          </form>
+          <div class="panel record-list" id="note-list" aria-live="polite"></div>
+        </div>
+      </section>
+      <section id="predictions" data-page="predictions" class="records" aria-labelledby="predictions-title" hidden>
+        <div class="section-head"><div><h2 id="predictions-title">Prediction workspace</h2><p id="prediction-scope"></p></div></div>
+        <div class="record-grid">
+          <form id="prediction-form" class="panel entry">
+            <h3>Record a weight prediction</h3>
+            <label>Title<input name="title" maxlength="120" required></label>
+            <label>Hypothesis<textarea name="body" rows="4" maxlength="4000" required></textarea></label>
+            <div class="pair">
+              <label>Target time (Pacific)<input name="when" type="datetime-local" required></label>
+              <label>Predicted weight (g)<input name="weight" type="number" min="0" max="50000" step="0.1" required></label>
+            </div>
+            <p class="muted">Compare after the full ±1 h window has elapsed. The closest usable reading is saved alongside the original prediction.</p>
+            <button class="button primary">Save prediction</button>
+          </form>
+          <div class="panel record-list" id="prediction-list" aria-live="polite"></div>
+        </div>
+      </section>
+      <p id="record-status" role="status" class="record-status"></p>
+    </div>
+  </main>
+  <script type="module" src="labs.js"></script>
+</body>
+</html>
