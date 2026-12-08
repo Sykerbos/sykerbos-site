@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow">
   <meta name="theme-color" content="#183b33">
   <title>Research Observatory · Sykerbos Labs</title>
-  <link rel="stylesheet" href="labs.css">
+  <link rel="stylesheet" href="labs.css?v=2">
   <link rel="icon" href="../favicon.ico">
 </head>
 <body>
@@ -66,6 +66,7 @@
         </form>
       </section>
       <p id="error" class="notice" role="alert" hidden></p>
+      <p id="record-status" role="status" class="record-status" hidden></p>
       <section id="overview" data-page="overview" aria-label="Observatory">
         <div class="metrics">
           <article class="panel metric"><h2>Last weight</h2><p id="weight">—</p><small id="weight-note">Waiting for readings</small></article>
@@ -83,7 +84,15 @@
             <div class="plot"><canvas id="temperature-chart" aria-label="Temperature history in degrees Celsius" role="img"></canvas></div>
             <div class="legend"><span class="green">Weight · g</span><span class="purple">Temperature · °C</span><span class="blue">Irrigation candidate</span><span class="orange">Disturbance</span></div>
             <label class="scrub">Inspect reading<input type="range" min="0" max="0" value="0" id="scrub" disabled></label>
-            <p id="reading" class="reading">No readings selected.</p>
+            <div class="reading-actions">
+              <h3 id="reading-title">Selected reading</h3>
+              <p id="reading" class="reading">No readings selected.</p>
+              <div class="actions">
+                <button type="button" class="button primary" id="log-reading" disabled>Log observation</button>
+                <button type="button" class="button" id="predict-reading" disabled>Make prediction</button>
+              </div>
+              <p id="reading-hint" class="muted"></p>
+            </div>
           </section>
           <section class="panel findings" aria-labelledby="findings-title">
             <div class="section-head"><div><h2 id="findings-title">Event log</h2><p id="event-count">Review candidate events</p></div></div>
@@ -121,10 +130,11 @@
         <div class="record-grid">
           <form id="note-form" class="panel entry">
             <h3 id="note-heading">Record an observation</h3>
+            <p id="note-context" class="source-context" hidden></p>
             <label>Title<input name="title" maxlength="120" required></label>
             <label>Observed at (Pacific)<input name="when" type="datetime-local" required></label>
             <label>Observation<textarea name="body" rows="5" maxlength="4000" required></textarea></label>
-            <div class="actions"><button class="button primary">Save observation</button><button type="button" class="button cancel" hidden>Cancel edit</button></div>
+            <div class="actions"><button class="button primary">Save observation</button><button type="button" class="button cancel" id="cancel-note" hidden>Clear draft</button></div>
           </form>
           <div class="panel record-list" id="note-list" aria-live="polite"></div>
         </div>
@@ -134,6 +144,7 @@
         <div class="record-grid">
           <form id="prediction-form" class="panel entry">
             <h3>Record a weight prediction</h3>
+            <p id="prediction-context" class="source-context" hidden></p>
             <label>Title<input name="title" maxlength="120" required></label>
             <label>Hypothesis<textarea name="body" rows="4" maxlength="4000" required></textarea></label>
             <div class="pair">
@@ -141,14 +152,13 @@
               <label>Predicted weight (g)<input name="weight" type="number" min="0" max="50000" step="0.1" required></label>
             </div>
             <p class="muted">Compare after the full ±1 h window has elapsed. The closest usable reading is saved alongside the original prediction.</p>
-            <button class="button primary">Save prediction</button>
+            <div class="actions"><button class="button primary">Save prediction</button><button type="button" class="button" id="cancel-prediction" hidden>Clear draft</button></div>
           </form>
           <div class="panel record-list" id="prediction-list" aria-live="polite"></div>
         </div>
       </section>
-      <p id="record-status" role="status" class="record-status"></p>
     </div>
   </main>
-  <script type="module" src="labs.js"></script>
+  <script type="module" src="labs.js?v=2"></script>
 </body>
 </html>
