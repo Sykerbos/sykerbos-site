@@ -1,4 +1,4 @@
-import { analyze, dateRange, fromLocal, localInput, nearestOutcome, stamp, HOUR, DAY } from './research.js';
+import { analyze, dateRange, fromLocal, localInput, nearestOutcome, stamp, HOUR, DAY, GAP } from './research.js';
 import { chart, scatter, timeAtPointer } from './charts.js';
 import { readEntries, readTelemetry } from './data.js';
 
