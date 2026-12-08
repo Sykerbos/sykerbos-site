@@ -75,6 +75,11 @@ textarea { resize: vertical; }
 .metric small { font-size: .78rem; color: var(--muted); }
 .analysis-grid { grid-template-columns: minmax(0, 2.4fr) minmax(280px, 1fr); }
 .detail-grid { grid-template-columns: 1fr 1fr; }
+.daily-loss { margin-bottom: 13px; }
+.daily-loss table { width: 100%; margin-top: 9px; border-collapse: collapse; font-size: .85rem; }
+.daily-loss th, .daily-loss td { padding: 7px 0; border-bottom: 1px solid var(--line); text-align: left; }
+.daily-loss tbody th { font-weight: 550; }
+.daily-loss tr > :last-child { text-align: right; }
 .telemetry, .findings, .detail, .entry, .record-list { padding: 16px; min-width: 0; }
 h2 { font-size: 1.12rem; letter-spacing: -.025em; }
 h3 { font-size: 1rem; }
