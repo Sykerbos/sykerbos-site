@@ -76,6 +76,17 @@ textarea { resize: vertical; }
 .analysis-grid { grid-template-columns: minmax(0, 2.4fr) minmax(280px, 1fr); }
 .detail-grid { grid-template-columns: 1fr 1fr; }
 .daily-loss { margin-bottom: 13px; }
+.forecast { margin-bottom: 13px; }
+.forecast-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 10px; margin-top: 10px; }
+.forecast-card { border: 1px solid var(--line); border-radius: 8px; padding: 11px; background: #f4f7f3; }
+.forecast-card p { margin-top: 5px; color: var(--muted); font-size: .83rem; }
+.forecast-card .forecast-number { color: var(--ink); font-size: 1.25rem; font-weight: 720; }
+.forecast details { margin-top: 12px; }
+.forecast details p { margin: 8px 0; color: var(--muted); font-size: .84rem; }
+.forecast summary { cursor: pointer; font-weight: 650; }
+.forecast-scroll { overflow-x: auto; }
+.forecast table { width: 100%; border-collapse: collapse; font-size: .8rem; }
+.forecast th, .forecast td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .daily-loss table { width: 100%; margin-top: 9px; border-collapse: collapse; font-size: .85rem; }
 .daily-loss th, .daily-loss td { padding: 7px 0; border-bottom: 1px solid var(--line); text-align: left; }
 .daily-loss tbody th { font-weight: 550; }
