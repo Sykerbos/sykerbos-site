@@ -105,6 +105,9 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--green); }
 .event-select { display: grid; text-align: left; gap: 4px; flex: 1; min-width: 0; padding: 9px 5px; border: 0; background: transparent; color: var(--ink); }
 .event-select:hover, .event-select[aria-current="true"] { background: #edf4ec; }
 .event-review { flex: none; min-height: 32px; padding: 4px 8px; font-size: .75rem; }
+.event-actions { display: grid; justify-items: end; gap: 4px; padding: 5px 0; }
+.event-actions select { min-height: 32px; padding: 4px; font-size: .75rem; width: 130px; }
+#event-status { margin-top: 9px; }
 .event-title { font-size: .88rem; font-weight: 680; }
 .event-title.disturbance { color: var(--orange); }
 .event-title.irrigation { color: #215f7a; }

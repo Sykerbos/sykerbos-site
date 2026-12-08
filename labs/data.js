@@ -32,3 +32,15 @@ export async function readEntries(client, deviceId) {
     if (data.length < pageSize) return rows;
   }
 }
+
+export async function readEventReviews(client, deviceId) {
+  const reviews = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const {data, error} = await client.from('lab_event_reviews')
+      .select('event_at,through_at,classification').eq('device_id', deviceId)
+      .order('event_at').range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    reviews.push(...data);
+    if (data.length < pageSize) return reviews;
+  }
+}

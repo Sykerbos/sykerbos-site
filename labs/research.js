@@ -61,14 +61,19 @@ function loss(points) {
 const comparable = (a, b) => a && b && a.run_id === b.run_id && b.t > a.t && b.t - a.t <= GAP;
 const jump = weight => Math.max(15, .035 * Math.abs(weight));
 
-export function analyze(rows) {
+export function analyze(rows, reviews = []) {
+  const reviewed = new Map(reviews.map(review => [Date.parse(review.event_at), {
+    kind: review.classification, through: Date.parse(review.through_at)
+  }]));
+  const exclusions = [...reviewed].filter(([, review]) => review.kind === 'disturbance');
+  const excluded = time => exclusions.some(([start, review]) => start <= time && time <= review.through);
   const grouped = new Map();
   for (const row of rows) {
     const t = Date.parse(row.measured_at || row.created_at);
     if (Number.isFinite(t)) grouped.set(t, {...row, t, w: numeric(row.weight_g), temp: numeric(row.temperature_c)});
   }
   const points = [...grouped.values()].sort((a, b) => a.t - b.t);
-  const weights = points.filter(p => p.w !== null);
+  const weights = points.filter(p => p.w !== null && !excluded(p.t));
   const solitary = transientWeightSpikes(weights);
   const events = [], cycles = [], segments = [];
   let segment = [], cycle = null, lastSample = null, previousWeight = null, lastOffset = null;
@@ -91,23 +96,41 @@ export function analyze(rows) {
 
   for (let i = 0; i < points.length; i++) {
     const p = points[i], next = points[i + 1];
+    const review = reviewed.get(p.t);
     p.breakBefore = Boolean(lastSample && !comparable(lastSample, p));
     if (p.breakBefore) {
       const changed = p.run_id !== lastSample.run_id;
-      event('disturbance', p, changed ? 'Measurement run changed' : 'Recording gap',
-        changed ? 'A new analysis segment starts here.' : ((p.t - lastSample.t) / HOUR).toFixed(1) + ' h between samples.');
+      if (!review) {
+        event('disturbance', p, changed ? 'Measurement run changed' : 'Recording gap',
+          changed ? 'A new analysis segment starts here.' : ((p.t - lastSample.t) / HOUR).toFixed(1) + ' h between samples.');
+      }
       end('Interrupted');
       previousWeight = lastOffset = null;
     }
     lastSample = p;
+    if (excluded(p.t)) {
+      p.flag = 'Confirmed disturbance';
+      if (review?.kind === 'disturbance') {
+        const detail = review.through > p.t
+          ? 'Readings excluded through ' + stamp(review.through) + ' PT'
+          : 'Reading excluded from dry-down analysis';
+        event('disturbance', p, p.flag, detail).through = review.through;
+      } else if (review?.kind === 'irrigation') {
+        event('irrigation', p, 'Confirmed irrigation', 'Reading overlaps an excluded disturbance');
+      }
+      end('Interrupted');
+      previousWeight = lastOffset = null;
+      continue;
+    }
     if (p.w === null) {
+      if (review?.kind === 'irrigation') event('irrigation', p, 'Confirmed irrigation', 'Weight unavailable');
       end('Interrupted');
       previousWeight = lastOffset = null;
       continue;
     }
 
     const neighbors = points.slice(Math.max(0, i - 5), i + 6)
-      .filter(q => q !== p && q.run_id === p.run_id && q.w >= 50 && Math.abs(q.t - p.t) <= 2 * HOUR)
+      .filter(q => q !== p && q.run_id === p.run_id && q.w >= 50 && Math.abs(q.t - p.t) <= 2 * HOUR && !excluded(q.t))
       .map(q => q.w).sort((a, b) => a - b);
     const median = neighbors.length >= 3 ? neighbors[Math.floor(neighbors.length / 2)] : null;
     const reference = lastOffset?.reference ?? median ?? previousWeight?.w;
@@ -116,7 +139,10 @@ export function analyze(rows) {
       && next.w !== null && previousWeight.w - p.w >= jump(previousWeight.w) && Math.abs(next.w - previousWeight.w) <= 8;
     if (gross || solitary.has(p) || bent || p.w < 50) {
       p.flag = gross ? 'Gross weight offset' : p.w < 50 ? 'Low or unloaded reading' : 'Isolated weight jump';
-      if (lastOffset && lastOffset.title === p.flag && comparable(lastOffset.last, p)) {
+      if (review?.kind === 'irrigation') {
+        event('irrigation', p, 'Confirmed irrigation', p.flag + ' · weight excluded').through = review.through;
+        lastOffset = null;
+      } else if (lastOffset && lastOffset.title === p.flag && comparable(lastOffset.last, p)) {
         lastOffset.last = p;
         lastOffset.count++;
         lastOffset.detail = lastOffset.firstWeight + ' g to ' + p.w + ' g · ' + lastOffset.count + ' flagged readings';
@@ -131,10 +157,16 @@ export function analyze(rows) {
     }
     lastOffset = null;
 
-    if (comparable(previousWeight, p)) {
+    if (review?.kind === 'irrigation') {
+      const delta = comparable(previousWeight, p) ? p.w - previousWeight.w : null;
+      const gain = delta > 0 ? delta : null;
+      end('Completed');
+      event('irrigation', p, 'Confirmed irrigation', gain === null ? 'Confirmed by you' : '+' + gain.toFixed(1) + ' g · confirmed by you').through = review.through;
+      cycle = {start: p, gain, points: []};
+    } else if (comparable(previousWeight, p)) {
       const delta = p.w - previousWeight.w;
       if (delta >= jump(previousWeight.w)) {
-        const sustained = comparable(p, next) && next.w !== null &&
+        const sustained = comparable(p, next) && next.w !== null && !excluded(next.t) &&
           next.w >= previousWeight.w + Math.max(8, delta * .65) && !grossWeightFault(next.w, p.w);
         end(sustained ? 'Completed' : 'Interrupted');
         if (sustained) {
