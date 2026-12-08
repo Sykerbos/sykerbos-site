@@ -87,6 +87,12 @@ textarea { resize: vertical; }
 .forecast-scroll { overflow-x: auto; }
 .forecast table { width: 100%; border-collapse: collapse; font-size: .8rem; }
 .forecast th, .forecast td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.forecast caption { padding: 10px 8px 2px; text-align: left; font-weight: 700; }
+.forecast-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 7px 0; }
+.forecast-comparison div { padding: 8px; border-radius: 6px; background: white; }
+.forecast-comparison dt { font-size: .76rem; color: var(--muted); }
+.forecast-comparison dd { margin: 3px 0 0; font-size: 1rem; font-weight: 700; }
+.forecast-card .forecast-score { color: var(--ink); font-weight: 700; margin-top: 9px; }
 .daily-loss table { width: 100%; margin-top: 9px; border-collapse: collapse; font-size: .85rem; }
 .daily-loss th, .daily-loss td { padding: 7px 0; border-bottom: 1px solid var(--line); text-align: left; }
 .daily-loss tbody th { font-weight: 550; }

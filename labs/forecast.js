@@ -1,19 +1,47 @@
 const phaseNames = ['First 3 days', 'Days 4–7', 'Day 8 onward'];
+export const SUCCESS_TOLERANCE_G = 2.7;
 
-export function forecastTotals(rows) {
-  const totals = {count: 0, predicted: 0, actual: 0, absError: 0, inRange: 0, ranged: 0};
+export function forecastHit(row) {
+  return row.status === 'scored' && row.error_g != null && Math.abs(Number(row.error_g)) <= SUCCESS_TOLERANCE_G;
+}
+
+export function forecastTotals(rows, originalCurve = []) {
+  const totals = {count: 0, predicted: 0, actual: 0, absError: 0, hits: 0, inRange: 0, ranged: 0,
+    benchmarkCount: 0, benchmarkError: 0, modelErrorOnBenchmarkDays: 0};
+  const original = new Map(originalCurve.map(entry => [entry.phase, Number(entry.loss_g)]));
   for (const row of rows) {
-    if (row.status !== 'scored' || row.actual_g == null) continue;
+    if (row.status !== 'scored' || row.actual_g == null || row.error_g == null) continue;
+    const error = Math.abs(Number(row.error_g));
+    const actualLoss = Number(row.baseline_g) - Number(row.actual_g);
     totals.count++;
+    if (forecastHit(row)) totals.hits++;
     totals.predicted += Number(row.forecast_loss_g);
-    totals.actual += Number(row.baseline_g) - Number(row.actual_g);
-    totals.absError += Math.abs(Number(row.error_g));
+    totals.actual += actualLoss;
+    totals.absError += error;
+    const originalLoss = original.get(row.phase);
+    if (Number.isFinite(originalLoss)) {
+      totals.benchmarkCount++;
+      totals.benchmarkError += Math.abs(actualLoss - originalLoss);
+      totals.modelErrorOnBenchmarkDays += error;
+    }
     if (row.forecast_min_g != null && row.forecast_max_g != null) {
       totals.ranged++;
       if (Number(row.actual_g) >= Number(row.forecast_min_g) && Number(row.actual_g) <= Number(row.forecast_max_g)) totals.inRange++;
     }
   }
   return totals;
+}
+
+export function forecastCycleScores(rows, originalCurve) {
+  const grouped = new Map();
+  for (const row of rows) {
+    if (!row.cycle_at) continue;
+    if (!grouped.has(row.cycle_at)) grouped.set(row.cycle_at, []);
+    grouped.get(row.cycle_at).push(row);
+  }
+  return [...grouped].map(([start, days]) => ({
+    start, source: days[0].cycle_source, ...forecastTotals(days, originalCurve)
+  })).sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
 }
 
 export function describeCurve(curve) {

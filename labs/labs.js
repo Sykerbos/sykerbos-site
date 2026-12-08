@@ -1,7 +1,7 @@
 import { analyze, dateRange, fromLocal, localInput, nearestOutcome, stamp, HOUR, DAY, GAP } from './research.js?v=4';
 import { chart, scatter, timeAtPointer } from './charts.js';
 import { readEntries, readEventReviews, readDailyForecasts, readTelemetry } from './data.js?v=5';
-import { describeCurve, forecastTotals } from './forecast.js';
+import { describeCurve, forecastTotals, forecastCycleScores, forecastHit, SUCCESS_TOLERANCE_G } from './forecast.js?v=6';
 import { completedDays, weightLoss } from './daily-loss.js';
 
 const $ = selector => document.querySelector(selector);
@@ -235,12 +235,26 @@ function forecastRange(low, high, unit) {
   return low == null || high == null ? '—' : fixed(low, 2) + '–' + fixed(high, 2) + ' ' + unit;
 }
 
-function forecastSummary(rows) {
-  const totals = forecastTotals(rows);
+function forecastSummary(totals) {
   if (!totals.count) return 'Waiting for the first scored day.';
   return totals.count + ' scored · ' + fixed(totals.predicted, 2) + ' g predicted loss · '
     + fixed(totals.actual, 2) + ' g measured loss · ' + fixed(totals.absError / totals.count, 2) + ' g average error'
     + (totals.ranged ? ' · ' + totals.inRange + '/' + totals.ranged + ' in range' : '');
+}
+
+function successRate(totals) {
+  if (!totals.count) return 'No scored forecasts yet';
+  return fixed(100 * totals.hits / totals.count, 1) + '% (' + totals.hits + '/' + totals.count + ')';
+}
+
+function previousForecast(record) {
+  const comparison = tag('dl', null, 'forecast-comparison');
+  for (const [label, weight] of [['Predicted', record.forecast_g], ['Actual', record.actual_g]]) {
+    const value = tag('div');
+    value.append(tag('dt', label), tag('dd', fixed(weight, 2) + ' g'));
+    comparison.append(value);
+  }
+  return comparison;
 }
 
 function forecastName(item) {
@@ -253,29 +267,56 @@ function renderForecasts() {
     const history = forecasts.filter(row => row.device_id === item.id);
     const latest = history[0];
     const latestActual = history.find(row => row.status === 'scored');
+    const originalCurve = history.at(-1)?.model_curve ?? [];
+    const totals = forecastTotals(history, originalCurve);
+    const cyclesScored = forecastCycleScores(history, originalCurve).filter(cycle => cycle.count).length;
     const card = tag('article', null, 'forecast-card');
     card.append(tag('h3', forecastName(item)));
     if (latest) {
       card.append(tag('p', fixed(latest.forecast_g, 2) + ' g predicted', 'forecast-number'),
         tag('p', 'Target ' + fmtTime(latest.target_at) + ' · Range ' + forecastRange(latest.forecast_min_g, latest.forecast_max_g, 'g')),
         tag('p', fixed(latest.baseline_g, 2) + ' g start · ' + forecastPercent(latest.weight_loss_pct) + ' expected loss'),
-        tag('p', 'Curve adjustment ' + forecastPercent(latest.adjustment_pct) + ' · ' + latest.cycle_source),
-        tag('p', latestActual ? 'Latest actual ' + fixed(latestActual.actual_g, 2) + ' g · '
-          + signed(latestActual.error_g) + ' g error (' + forecastPercent(latestActual.error_pct) + ')'
-          : latest.reason || 'Awaiting the first actual reading.'),
-        tag('p', forecastSummary(history)));
+        tag('p', 'Curve adjustment ' + forecastPercent(latest.adjustment_pct) + ' · ' + latest.cycle_source));
+      if (latestActual) {
+        card.append(tag('p', 'Latest scored · ' + fmtTime(latestActual.target_at)), previousForecast(latestActual),
+          tag('p', (forecastHit(latestActual) ? 'Hit' : 'Miss') + ' · '
+            + signed(latestActual.error_g) + ' g error (' + forecastPercent(latestActual.error_pct) + ')'));
+      } else {
+        card.append(tag('p', latest.reason || 'Awaiting the first actual reading.'));
+      }
+      card.append(tag('p', 'Success rate · ' + successRate(totals), 'forecast-score'));
+      if (cyclesScored) card.append(tag('p', cyclesScored + (cyclesScored === 1 ? ' cycle scored' : ' cycles scored')));
     } else {
       card.append(tag('p', 'Waiting for a fresh reading and an identifiable dry-down.'));
     }
     return card;
   });
-  $('#forecast-status').textContent = forecastStatus || 'The forecast is saved before the 24-hour target and scored as readings arrive.';
+  $('#forecast-status').textContent = forecastStatus
+    || 'A hit is within ±' + SUCCESS_TOLERANCE_G + ' g of the actual. The counter uses scored days only.';
   $('#forecast-cards').replaceChildren(...cards);
   const history = forecasts.filter(row => row.device_id === device?.id);
+  const originalCurve = history.at(-1)?.model_curve ?? [];
+  const totals = forecastTotals(history, originalCurve);
   $('#forecast-details').hidden = !history.length;
   $('#forecast-history-label').textContent = 'Forecast history · ' + (device?.device_code || '') + ' · latest 60 days';
-  $('#forecast-totals').textContent = forecastSummary(history);
+  $('#forecast-totals').textContent = forecastSummary(totals);
+  $('#forecast-benchmark').textContent = totals.benchmarkCount
+    ? 'Average error on the same scored days · ' + fixed(totals.modelErrorOnBenchmarkDays / totals.benchmarkCount, 2)
+      + ' g for the live forecast · ' + fixed(totals.benchmarkError / totals.benchmarkCount, 2) + ' g for the original curve'
+    : 'The original curve and live forecasts will be compared on the same scored days.';
   $('#forecast-curve').textContent = history.length ? 'Learned loss by stage · ' + describeCurve(history[0].model_curve) : '';
+  const cycles = forecastCycleScores(history, originalCurve);
+  $('#forecast-cycles').hidden = !cycles.length;
+  $('#forecast-cycle-scores').replaceChildren(...cycles.map(cycle => {
+    const row = tag('tr');
+    const started = tag('th', fmtTime(cycle.start) + ' · ' + cycle.source);
+    started.scope = 'row';
+    row.append(started, tag('td', successRate(cycle)),
+      tag('td', cycle.count ? fixed(cycle.absError / cycle.count, 2) + ' g' : '—'),
+      tag('td', cycle.count ? fixed(cycle.predicted, 2) + ' g' : '—'),
+      tag('td', cycle.count ? fixed(cycle.actual, 2) + ' g' : '—'));
+    return row;
+  }));
   $('#forecast-history').replaceChildren(...history.slice(0, 60).map(row => {
     const item = tag('tr');
     const target = tag('th', fmtTime(row.target_at));
@@ -284,6 +325,7 @@ function renderForecasts() {
       : row.actual_g != null ? fixed(row.actual_g, 2) + ' g · excluded' : row.reason || 'Pending';
     item.append(target, tag('td', fixed(row.baseline_g, 2) + ' g'), tag('td', fixed(row.forecast_g, 2) + ' g'),
       tag('td', actual), tag('td', row.status === 'scored' ? signed(row.error_g) + ' g · ' + forecastPercent(row.error_pct) : '—'),
+      tag('td', row.status === 'scored' ? (forecastHit(row) ? 'Hit' : 'Miss') : '—'),
       tag('td', forecastRange(row.forecast_min_g, row.forecast_max_g, 'g')),
       tag('td', forecastRange(row.actual_min_g, row.actual_max_g, 'g')),
       tag('td', forecastRange(row.temperature_min_c, row.temperature_max_c, '°C')),
@@ -680,7 +722,7 @@ function lock(text, allowSignin = false) {
   $('#signin').hidden = !allowSignin;
   $('#gate-status').textContent = text;
   resetForms();
-  for (const selector of ['#device', '#note-list', '#prediction-list', '#cycles', '#events', '#correlation', '#daily-loss-rows', '#forecast-cards', '#forecast-history']) {
+  for (const selector of ['#device', '#note-list', '#prediction-list', '#cycles', '#events', '#correlation', '#daily-loss-rows', '#forecast-cards', '#forecast-history', '#forecast-cycle-scores']) {
     $(selector).replaceChildren();
   }
   for (const selector of ['#weight', '#weight-note', '#temperature', '#temperature-note', '#loss', '#loss-note', '#reading', '#range-summary']) {
