@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describeCurve, forecastCycleScores, forecastHit, forecastTotals } from '../labs/forecast.js';
+import { describeCurve, forecastCycleScores, forecastHit, forecastLossComparisons, forecastTotals } from '../labs/forecast.js';
 
 const cycle = '2026-12-06T12:00:00Z';
 const row = {
@@ -20,3 +20,20 @@ const cycles = forecastCycleScores([
 ], original);
 assert.deepEqual(cycles.map(c => [c.start, c.count, c.hits]), [[nextCycle, 1, 0], [cycle, 1, 1]]);
 assert.match(describeCurve([{phase: 3, cycles: 2, loss_g: 5.1}]), /Day 8 onward 5.10 g\/day · 2 new cycles/);
+
+const daily = (day, fields = {}) => ({...row, target_at: `2026-12-${day}T19:21Z`, ...fields});
+const comparisons = forecastLossComparisons([
+  daily('14', {actual_g: 587, error_g: -1}),
+  daily('11'),
+  daily('12', {status: 'interrupted', actual_g: 620}),
+  daily('15', {status: 'pending', actual_g: null}),
+  daily('13', {actual_g: 592, error_g: 4})
+]);
+assert.deepEqual(comparisons.map(({predictedLoss, actualLoss, difference, accuracyChange}) =>
+  [predictedLoss, actualLoss, difference, accuracyChange]), [
+  [12, null, null, null],
+  [12, 13, 1, 3],
+  [12, 8, -4, -2],
+  [12, null, null, null],
+  [12, 10, -2, null]
+]);
