@@ -1,7 +1,7 @@
 import { analyze, dateRange, fromLocal, localInput, nearestOutcome, stamp, HOUR, DAY, GAP } from './research.js?v=4';
 import { chart, scatter, timeAtPointer } from './charts.js';
 import { readEntries, readEventReviews, readDailyForecasts, readTelemetry } from './data.js?v=5';
-import { describeCurve, forecastTotals, forecastCycleScores, forecastHit, SUCCESS_TOLERANCE_G } from './forecast.js?v=6';
+import { describeCurve, forecastTotals, forecastCycleScores, forecastHit, forecastLossComparisons, SUCCESS_TOLERANCE_G } from './forecast.js?v=7';
 import { completedDays, weightLoss } from './daily-loss.js';
 
 const $ = selector => document.querySelector(selector);
@@ -332,6 +332,7 @@ function renderForecasts() {
       tag('td', forecastPercent(row.weight_loss_pct)), tag('td', forecastPercent(row.adjustment_pct)));
     return item;
   }));
+  renderDailyForecasts(history);
 }
 
 async function refreshForecasts() {
@@ -350,9 +351,42 @@ async function refreshForecasts() {
   renderForecasts();
 }
 
-function netWeightLabel(grams) {
-  const rounded = Math.round(Math.abs(grams) * 10) / 10;
-  return fixed(rounded) + ' g' + (!rounded ? '' : grams > 0 ? ' lost' : ' gained');
+function netWeightLabel(grams, digits = 1) {
+  const rounded = fixed(Math.abs(grams), digits);
+  return rounded + ' g' + (!Number(rounded) ? '' : grams > 0 ? ' lost' : ' gained');
+}
+
+function renderDailyForecasts(history) {
+  const comparisons = range ? forecastLossComparisons(history).filter(({row}) => {
+    const target = Date.parse(row.target_at);
+    const baseline = Date.parse(row.baseline_at);
+    return target >= range.start && (target < range.end || (days && row.status === 'pending'
+      && baseline >= range.start && baseline < range.end));
+  }) : [];
+  $('#daily-forecast-table').hidden = !comparisons.length;
+  message('#daily-forecast-empty', comparisons.length ? '' : forecastStatus || 'No forecasts for this pot in the selected range.');
+  $('#daily-forecast-rows').replaceChildren(...comparisons.map(comparison => {
+    const {row, actualLoss, predictedLoss, difference, accuracyChange} = comparison;
+    const item = tag('tr');
+    const target = tag('th', fmtTime(row.target_at));
+    target.scope = 'row';
+    const score = tag('td');
+    if (difference !== null) {
+      const magnitude = Math.round(Math.abs(difference) * 100) / 100;
+      const result = magnitude ? fixed(magnitude, 2) + ' g ' + (difference > 0 ? 'more loss' : 'less loss') : '0.00 g';
+      score.append(tag('div', result + ' · ' + (forecastHit(row) ? 'Hit' : 'Miss')));
+      const change = accuracyChange === null ? null : Math.round(Math.abs(accuracyChange) * 100) / 100;
+      const trend = change === null ? 'First scored forecast' : !change ? 'Same accuracy'
+        : fixed(change, 2) + ' g ' + (accuracyChange > 0 ? 'closer' : 'farther off');
+      score.append(tag('div', trend, 'event-info'));
+    } else {
+      score.textContent = row.status === 'pending' ? 'Pending' : row.reason || 'Unscored';
+    }
+    const measured = row.actual_g == null ? '—' : fixed(row.actual_g, 2) + ' g' + (row.status === 'scored' ? '' : ' · excluded');
+    item.append(target, tag('td', measured), tag('td', actualLoss === null ? '—' : netWeightLabel(actualLoss, 2)),
+      tag('td', predictedLoss === null ? '—' : netWeightLabel(predictedLoss, 2)), score);
+    return item;
+  }));
 }
 
 function renderDailyLoss(extended, latest) {
@@ -360,6 +394,7 @@ function renderDailyLoss(extended, latest) {
   $('#loss').textContent = trailing.grams == null ? '—' : netWeightLabel(trailing.grams);
   $('#loss-note').textContent = trailing.reason || '24 h ending ' + stamp(latest.t, {month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric'});
   $('#short-loss').textContent = model.currentRate == null ? '' : 'Recent pace over 6 h · ' + fixed(model.currentRate, 2) + ' g/day';
+  renderDailyForecasts(forecasts.filter(row => row.device_id === device?.id));
   const history = completedDays(extended, range);
   $('#daily-loss-table').hidden = !history.length;
   $('#daily-loss-empty').hidden = Boolean(history.length);
@@ -722,7 +757,7 @@ function lock(text, allowSignin = false) {
   $('#signin').hidden = !allowSignin;
   $('#gate-status').textContent = text;
   resetForms();
-  for (const selector of ['#device', '#note-list', '#prediction-list', '#cycles', '#events', '#correlation', '#daily-loss-rows', '#forecast-cards', '#forecast-history', '#forecast-cycle-scores']) {
+  for (const selector of ['#device', '#note-list', '#prediction-list', '#cycles', '#events', '#correlation', '#daily-loss-rows', '#daily-forecast-rows', '#forecast-cards', '#forecast-history', '#forecast-cycle-scores']) {
     $(selector).replaceChildren();
   }
   for (const selector of ['#weight', '#weight-note', '#temperature', '#temperature-note', '#loss', '#loss-note', '#reading', '#range-summary']) {
