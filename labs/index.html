@@ -140,12 +140,22 @@
         <section class="panel detail daily-loss" aria-labelledby="daily-loss-title">
           <h2 id="daily-loss-title">Daily weight loss</h2>
           <p id="short-loss"></p>
-          <p>Completed Pacific days in the selected range, measured from midnight to midnight.</p>
-          <table id="daily-loss-table" hidden>
-            <thead><tr><th scope="col">Day</th><th scope="col">Net change</th></tr></thead>
-            <tbody id="daily-loss-rows"></tbody>
-          </table>
-          <p id="daily-loss-empty" class="empty" hidden>Choose a longer range to see completed days.</p>
+          <p>Each forecast is compared with the measured loss over its own window. Accuracy compares its absolute error with the previous scored forecast for this pot.</p>
+          <div id="daily-forecast-table" class="forecast-scroll" tabindex="0" role="region" aria-label="Daily dry-down accuracy" hidden>
+            <table>
+              <thead><tr><th scope="col">Forecast target</th><th scope="col">Measured weight</th><th scope="col">Actual loss</th><th scope="col">Predicted loss</th><th scope="col">Difference &amp; accuracy</th></tr></thead>
+              <tbody id="daily-forecast-rows"></tbody>
+            </table>
+          </div>
+          <p id="daily-forecast-empty" class="empty" hidden></p>
+          <details>
+            <summary>Midnight-to-midnight weight loss</summary>
+            <table id="daily-loss-table" hidden>
+              <thead><tr><th scope="col">Pacific day</th><th scope="col">Net change</th></tr></thead>
+              <tbody id="daily-loss-rows"></tbody>
+            </table>
+            <p id="daily-loss-empty" class="empty" hidden>Choose a longer range to see completed days.</p>
+          </details>
         </section>
         <div class="detail-grid">
           <section class="panel detail" aria-labelledby="cycles-title">
@@ -202,6 +212,6 @@
       </section>
     </div>
   </main>
-  <script type="module" src="labs.js?v=6"></script>
+  <script type="module" src="labs.js?v=7"></script>
 </body>
 </html>
