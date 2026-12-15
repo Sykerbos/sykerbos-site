@@ -5,6 +5,20 @@ export function forecastHit(row) {
   return row.status === 'scored' && row.error_g != null && Math.abs(Number(row.error_g)) <= SUCCESS_TOLERANCE_G;
 }
 
+export function forecastLossComparisons(rows) {
+  let priorError = null;
+  return [...rows].sort((a, b) => Date.parse(a.target_at) - Date.parse(b.target_at)).map(row => {
+    const predictedLoss = row.forecast_loss_g == null ? null : Number(row.forecast_loss_g);
+    const actualLoss = row.status === 'scored' && row.actual_g != null
+      ? Number(row.baseline_g) - Number(row.actual_g) : null;
+    const difference = actualLoss === null || predictedLoss === null ? null : actualLoss - predictedLoss;
+    const error = difference === null ? null : Math.abs(difference);
+    const accuracyChange = error === null || priorError === null ? null : priorError - error;
+    if (error !== null) priorError = error;
+    return {row, predictedLoss, actualLoss, difference, accuracyChange};
+  }).reverse();
+}
+
 export function forecastTotals(rows, originalCurve = []) {
   const totals = {count: 0, predicted: 0, actual: 0, absError: 0, hits: 0, inRange: 0, ranged: 0,
     benchmarkCount: 0, benchmarkError: 0, modelErrorOnBenchmarkDays: 0};
