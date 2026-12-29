@@ -1,11 +1,12 @@
-import {collectionDemo} from './collection-demo.js?v=2';
+import {saveMeasurementContext} from './plant-context.js?v=1';
+import {collectionDemo} from './collection-demo.js?v=3';
 import {plantAssetFor} from './plant-assets.js';
-import {plantState} from './plant-state.js?v=7';
-import {plantDrydownGauge} from './plant-drydown-gauge.js?v=3';
+import {plantState} from './plant-state.js?v=8';
+import {plantDrydownGauge} from './plant-drydown-gauge.js?v=4';
 import {plantActivity} from './plant-activity.js?v=2';
 import {wateringDisplayRows} from './watering-handoff.js?v=1';
-import {plantTrendModel} from './plant-trend-model.js?v=4';
-import {plantTrendSvg} from './plant-trend-render.js?v=1';
+import {plantTrendModel} from './plant-trend-model.js?v=5';
+import {plantTrendSvg} from './plant-trend-render.js?v=2';
 
 const $=s=>document.querySelector(s);
 const fmt=(n,d=1)=>n!==null&&n!==undefined&&Number.isFinite(Number(n))?Number(n).toFixed(d):'—';
@@ -43,7 +44,7 @@ function chart(view,displayRows=rows){
   $('#plant-chart-dates').textContent='';
   const date=t=>new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'});
   $('#plant-chart-note').textContent=model.refill?`Last watered ${date(model.refill.t)}${model.forecast.length&&chartLayers.forecast?' · projected to '+date(model.plotEnd):''}`:'Measured weight history';
-  $('#plant-chart-method').textContent=(model.previousRefill?'The lighter line shows the previous cycle at its original dates and weights. ':'')+(model.method==='cycle-adjusted'?'The dashed projection uses the previous cycle’s pattern, adjusted to the latest measured daily loss.':model.method==='recent-trend'?'The dashed projection continues the latest uninterrupted day’s measured loss.':'A projection appears after an uninterrupted day of fresh readings.')+' Temperature is measured context; it is not used as a demand multiplier. Empty-tile readings, isolated handling spikes and recording gaps are omitted from the weight lines.';
+  $('#plant-chart-method').textContent=model.method==='adaptive-recent'?`Recent half-hour median readings and a robust slope produce this ${view.prediction.horizon}-hour projection. The shaded working range widens with noise, slope variation and prior forecast errors. ${view.prediction.checks} walk-forward checks${view.prediction.mae===null?'':', mean absolute error '+fmt(view.prediction.mae)+' g at 3 hours'}. This is a weight forecast, not a guarantee of remaining water. Temperature is context only.`:(model.previousRefill?'The lighter line shows the previous cycle at its original dates and weights. ':'')+(model.method==='cycle-adjusted'?'The dashed projection uses the previous cycle’s pattern, adjusted to the latest measured daily loss.':model.method==='recent-trend'?'The dashed projection continues the latest uninterrupted day’s measured loss.':'A projection appears after an uninterrupted day of fresh readings.')+' Temperature is measured context; it is not used as a demand multiplier. Empty-tile readings, isolated handling spikes and recording gaps are omitted from the weight lines.';
 }
 let chartWidth=0;
 new ResizeObserver(entries=>{const width=entries[0]?.contentRect.width||0;if(width>0&&Math.abs(width-chartWidth)>1){chartWidth=width;if(plant)render();}}).observe($('#plant-chart'));
@@ -69,7 +70,7 @@ function renderCycles(cycles){
 const activityIcons={dry:'<path d="M3 5l6 6 4-4 8 9m-6 0h6v-6"/>',water:'<path d="M12 3c3 4 6 7 6 11a6 6 0 1 1-12 0c0-4 3-7 6-11Z"/>',cycle:'<path d="M4 11a8 8 0 1 1 3 7m-3-2v-5h5"/>',signal:'<path d="M2 12h5l3-6 4 12 3-6h5"/>'};
 function eventList(view,dial,cycles){
   const host=$('#event-list');host.replaceChildren();
-  const events=plantActivity(view,dial,cycles,rows);
+  const events=plantActivity(view,dial,cycles,view.analysisRows??rows);
   for(const event of events){
     const item=document.createElement('li'),icon=document.createElement('span'),body=document.createElement('div');
     const title=document.createElement('strong'),copy=document.createElement('span'),date=document.createElement('time');
@@ -95,6 +96,7 @@ function render(){
   const maintenance=plant.status==='offline'||device?.status==='maintenance';
   const displayRows=demo?rows:wateringDisplayRows({userId:plant.user_id,plantId:plant.id,deviceId:device.id,deviceCode:device.device_code},rows);
   const view=plantState(plant,displayRows,{maintenance}),cycle=view.cycle;
+  $('#context-current').textContent=view.context?'Current conditions since '+new Date(view.context.start).toLocaleString()+'. Earlier readings remain in history.':'Earlier readings stay in your history.';
   $('#plant-status').textContent=maintenance?'Maintenance':view.fresh?'Connected':'Last seen '+age(view.latest?.t);
   if(view.fresh&&view.sensorFault&&!maintenance)$('#plant-status').textContent='Check tile';
   $('#plant-status').className='status '+(maintenance?'offline':view.fresh?'good':'learning');
@@ -109,18 +111,18 @@ function render(){
   const gauge=$('#radial-gauge'),dial=plantDrydownGauge(view,plant.learned_saturated_g);
   gauge.dataset.known=String(dial.angle!==null);
   gauge.style.setProperty('--angle',(dial.angle??225)+'deg');
-  gauge.setAttribute('role','img');gauge.setAttribute('aria-label',`${dial.title} · ${dial.label} · ${dial.caption} · ${dial.lowLabel}: ${dial.low===null?'not established':fmt(dial.low)+' g'} · ${dial.fullLabel}: ${dial.full===null?'not established':fmt(dial.full)+' g'}`);
+  gauge.setAttribute('role','img');gauge.setAttribute('aria-label',`${dial.title} · ${dial.label} · ${dial.caption} · ${dial.lowLabel}: ${dial.lowText??(dial.low===null?'not established':fmt(dial.low)+' g')} · ${dial.fullLabel}: ${dial.fullText??(dial.full===null?'not established':fmt(dial.full)+' g')}`);
   $('#range-title').textContent=dial.title;
   $('#range-percent').textContent=dial.label;
   $('#range-caption').textContent=dial.caption;
   $('#range-percent').classList.toggle('learning-reserve',!/^<?\d+(?:%| g)$/.test(dial.label));
   $('#range-low-label').textContent=dial.lowLabel;
   $('#range-high-label').textContent=dial.fullLabel;
-  $('#range-low-side').textContent=dial.low===null?'Low not established':fmt(dial.low)+' g';
-  $('#range-high-side').textContent=dial.full===null?'—':fmt(dial.full)+' g';
+  $('#range-low-side').textContent=dial.lowText??(dial.low===null?'Low not established':fmt(dial.low)+' g');
+  $('#range-high-side').textContent=dial.fullText??(dial.full===null?'—':fmt(dial.full)+' g');
 
   $('#plant-current-rate').textContent=view.rate===null?'Learning':fmt(view.rate)+' g/day';
-  $('#plant-current-rate-note').textContent=view.rate!==null?'Since watering or repositioning':cycle.recent?'Rebuilding after watering':'Waiting for an uninterrupted dry-down';
+  $('#plant-current-rate-note').textContent=view.prediction.rate!==null?`Last ${fmt(view.prediction.hours)} h · ${view.prediction.confidence}`:view.rate!==null?'Since watering or repositioning':cycle.recent?'Rebuilding after watering':'Waiting for an uninterrupted dry-down';
   const segment=cycle.segment;
   const movement=segment.length>1?segment.at(-1).w-segment[0].w:null;
   $('#plant-recent-movement').textContent=movement===null?'—':(movement>0?'+':'')+fmt(movement)+' g';
@@ -137,6 +139,16 @@ function render(){
     $('#plant-action-copy').textContent=dial.newLow?'Check the leaves and note how the plant looks at this weight.':`${dial.slowed?'Weight loss has slowed to':'Still losing'} ${fmt(view.rate)} g/day. Check the leaves before deciding when to water.`;
   }
 
+  if(view.context?.low_weight_g!==null&&view.context?.low_weight_g!==undefined&&view.wet!==null){
+    $('#plant-projected-label').textContent='To established low';
+    $('#plant-projected-days').textContent=view.prediction.days===null?'Not estimated':fmt(view.prediction.days)+' days';
+    $('#plant-projected-note').textContent=view.reserve===null?'At or below the established low':`${fmt(view.reserve)} g ≈ ${fmt(view.reserve,0)} ml above low${view.prediction.dayRange?' · working range '+fmt(view.prediction.dayRange[0])+'–'+fmt(view.prediction.dayRange[1])+' days':''}`;
+  }else if(view.prediction.points.length){
+    const forecast=view.prediction.points.at(-1);
+    $('#plant-projected-label').textContent=`Next ${view.prediction.horizon} hours`;
+    $('#plant-projected-days').textContent=fmt(forecast.w)+' g';
+    $('#plant-projected-note').textContent=`Working range ${fmt(forecast.low,0)}–${fmt(forecast.high,0)} g · ${view.prediction.confidence}`;
+  }
   const detected=plantTrendModel(displayRows,view).cycles;
   const completed=detected.filter(c=>c.completed).length,ongoing=detected.length-completed;
   $('#plant-intelligence-title').textContent=name(plant)+'’s cycles.';
@@ -192,6 +204,8 @@ async function refresh(){
     if(plantRow.device_id!==device.id)throw Error('The assigned tile changed. Reopen this plant.');
     plant=plantRow;const latest=latestRows?.[0],key=latest?JSON.stringify([stamp(latest),latest.weight_g,latest.run_id]):'';
     if(latest&&key!==latestKey){await loadHistory(latest);latestKey=key;}
+    const reviews=await supabase.from('lab_event_reviews').select('event_at,through_at,classification').eq('device_id',device.id).eq('user_id',plant.user_id);
+    if(reviews.error)throw reviews.error;plant.eventReviews=reviews.data||[];
     render();
   }catch(error){$('#plant-summary').textContent='Could not refresh this plant. Reopen the page to retry.';console.error(error);}
   finally{loading=false;}
@@ -229,9 +243,29 @@ async function init(){
   $('#plant-device-label').textContent=device.device_code;$('#herbarium-plant-name').textContent=plant.common_name||name(plant);$('#herbarium-botanical-name').textContent=plant.botanical_name||'';
   if(asset?.dossier){$('#herbarium-dossier-link').href=asset.dossier;$('#herbarium-dossier-link').textContent='Open full dossier →';}
   $('#water-vytile-button').href=demo?'watering.html?demo=1':'watering.html?plant='+encodeURIComponent(plant.id);
+  const localDate=t=>{const d=new Date(t);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
+  $('#context-start').value=localDate(plant.measurement_context?.started_at||Date.now());
+  $('#context-reason').value=plant.measurement_context?.reason||'repotted';
+  $('#context-full').value=plant.measurement_context?.full_weight_g??'';
+  $('#context-low').value=plant.measurement_context?.low_weight_g??'';
   if(demo){render();return;}
   await refresh();const timer=setInterval(refresh,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();});window.addEventListener('pagehide',()=>clearInterval(timer),{once:true});
   window.addEventListener('storage',e=>{if(e.key?.startsWith('sykerbos:watering-weight:'))render();});
   window.addEventListener('pageshow',()=>{render();void refresh();});
 }
+$('#context-form').addEventListener('submit',async event=>{
+  event.preventDefault();const button=$('#context-save');button.disabled=true;
+  try{
+    const start=new Date($('#context-start').value),raw=$('#context-full').value,full=raw.trim()===''?null:Number(raw);
+    if(!Number.isFinite(start.getTime()))throw Error('Choose when the conditions changed.');
+    if(full!==null&&(!Number.isFinite(full)||full<=0||!$('#context-drained').checked))throw Error('Confirm the entered full weight is from a drained pot.');
+    const lowRaw=$('#context-low').value,low=lowRaw.trim()===''?null:Number(lowRaw);
+    if(low!==null&&(!Number.isFinite(low)||low<=0||full!==null&&low>=full))throw Error('The established low must be positive and below the full weight.');
+    const value={version:1,started_at:start.toISOString(),reason:$('#context-reason').value,full_weight_g:full,low_weight_g:low,confirmed_at:new Date().toISOString()};
+    if(demo)plant={...plant,measurement_context:value};
+    else{const reviews=plant.eventReviews;plant=await saveMeasurementContext(supabase,plant,value);plant.eventReviews=reviews;}
+    $('#context-result').textContent='New conditions saved. Earlier history is preserved.';render();
+  }catch(error){$('#context-result').textContent=error.message;}finally{button.disabled=false;}
+});
 init().catch(error=>{$('#plant-summary').textContent=error.message||'This plant could not be loaded.';console.error(error);});
+

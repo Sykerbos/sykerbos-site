@@ -1,4 +1,4 @@
-import {transientWeightSpikes} from './reading-quality.js?v=2';
+import {transientWeightSpikes} from './reading-quality.js?v=3';
 // Inferred events only: do not count these as validated irrigation cycles.
 const value=v=>v==null||String(v).trim()===''?null:Number.isFinite(Number(v))?Number(v):null;
 const time=r=>Date.parse(r.measured_at||r.created_at);
@@ -12,6 +12,7 @@ export function irrigationState(readings,{dry=null,wet=null,now=Date.now()}={}){
   const spikes=transientWeightSpikes(pts,{dry:lo,wet:hi,emptyFloor:empty});
   let previous=null,segment=[],refill=null,interrupted=false;
   for(const p of pts){
+    if(p.excluded){previous=null;segment=[];interrupted=true;continue;}
     if(spikes.has(p)){segment=[];interrupted=true;continue;}
     if(p.w<empty){segment=[];interrupted=true;continue;}
     if(previous){
@@ -39,3 +40,4 @@ export function irrigationState(readings,{dry=null,wet=null,now=Date.now()}={}){
   }
   return {refill,recent,potRemoved:Boolean(latest&&latest.w<empty),settling:recent&&age<2*3600000,latest,segment,six:rateFor(6),twelve:rateFor(12)};
 }
+

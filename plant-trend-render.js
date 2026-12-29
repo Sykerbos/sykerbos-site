@@ -24,8 +24,13 @@ export function plantTrendSvg(model,{width=800,temperature=true,previous=true,fo
  const forecastArea=future?`<rect x="${x(model.end)}" y="${top}" width="${Math.max(0,right-x(model.end))}" height="${bottom-top}" class="trend-future-area"/><line x1="${x(model.end)}" x2="${x(model.end)}" y1="${top}" y2="${bottom}" class="trend-now"/><text x="${x(model.end)+5}" y="20" class="trend-axis">Now</text>`:'';
  let curves=previous&&model.previous.length?`<path d="${path(model.previous,y)}" class="trend-previous"/>`:'';
  curves+=`<path d="${path(model.current,y)}" class="trend-current"/>`;
+ if(future&&model.forecast.every(p=>p.low!==undefined)){
+  const upper=model.forecast.map(p=>x(p.t).toFixed(1)+','+y(p.high).toFixed(1)),lower=[...model.forecast].reverse().map(p=>x(p.t).toFixed(1)+','+y(p.low).toFixed(1));
+  curves+=`<path d="M${upper.join(' L')} L${lower.join(' L')} Z" class="trend-forecast-band"/>`;
+ }
  if(future)curves+=`<path d="${path(model.forecast,y,'forecast')}" class="trend-forecast"/>`;
  let marker='';if(model.refill&&model.refill.t>=model.start){const xx=x(model.refill.t),yy=y(model.refill.w);marker=`<circle cx="${xx}" cy="${yy}" r="4" class="trend-refill"/><text x="${Math.max(left+5,Math.min(right-75,xx+8))}" y="${Math.min(bottom-12,yy+19)}" class="trend-watering-label">Watered</text>`;}
  let temp='';if(temperature&&model.temperature.length){temp=`<text x="${left}" y="292" class="trend-axis">Temperature · °C</text><text x="${left-8}" y="${tempTop+4}" text-anchor="end" class="trend-axis">${model.tempHi}</text><text x="${left-8}" y="${tempBottom+4}" text-anchor="end" class="trend-axis">${model.tempLo}</text><path d="${path(model.temperature,ty,'temperature')}" class="trend-temperature"/>`;}
- return `<svg viewBox="0 0 ${w} ${height}" role="img" aria-label="Pot weight in grams with daily divisions${previous&&model.previous.length?', previous cycle':''}${future?', three-day weight projection':''}${temp?', measured temperature in degrees Celsius below':''}"><defs><clipPath id="plant-trend-clip"><rect x="${left-3}" y="${top-5}" width="${right-left+6}" height="${bottom-top+10}"/></clipPath></defs><text x="${left}" y="17" class="trend-axis">Pot weight · g</text>${forecastArea}${grid}<g clip-path="url(#plant-trend-clip)">${curves}${marker}</g>${temp}</svg>`;
+ return `<svg viewBox="0 0 ${w} ${height}" role="img" aria-label="Pot weight in grams with daily divisions${previous&&model.previous.length?', previous cycle':''}${future?', estimated weight projection':''}${temp?', measured temperature in degrees Celsius below':''}"><defs><clipPath id="plant-trend-clip"><rect x="${left-3}" y="${top-5}" width="${right-left+6}" height="${bottom-top+10}"/></clipPath></defs><text x="${left}" y="17" class="trend-axis">Pot weight · g</text>${forecastArea}${grid}<g clip-path="url(#plant-trend-clip)">${curves}${marker}</g>${temp}</svg>`;
 }
+

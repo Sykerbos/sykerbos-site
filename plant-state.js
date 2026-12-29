@@ -1,8 +1,13 @@
-import {transientWeightSpikes,grossWeightFault} from './reading-quality.js?v=2';
-import {irrigationState} from './irrigation-state.js?v=4';
-import {observedHighUse,numberOrNull,referenceReserve} from './watering-model.js?v=5';
+import {measurementContext,contextReadings,contextReferences,reviewReadings} from './plant-context.js?v=1';
+import {drydownPrediction} from './plant-forecast.js?v=1';
+import {transientWeightSpikes,grossWeightFault} from './reading-quality.js?v=3';
+import {irrigationState} from './irrigation-state.js?v=5';
+import {observedHighUse,numberOrNull,referenceReserve} from './watering-model.js?v=7';
 import {crossedSetupWeight,previousDrydownLow} from './drydown-evidence.js?v=2';
 export function plantState(plant,readings,{now=Date.now(),maintenance=false}={}){
+  const context=measurementContext(plant.measurement_context);
+  readings=reviewReadings(contextReadings(plant,readings||[]),plant.eventReviews||[]);
+  plant=contextReferences(plant);
   const learnedDry=numberOrNull(plant.learned_dry_g),setupDry=numberOrNull(plant.provisional_dry_g),wet=numberOrNull(plant.learned_saturated_g??plant.provisional_saturated_g);
   let dry=learnedDry??setupDry;
   let cycle=irrigationState(readings,{dry,wet,now});
@@ -22,14 +27,18 @@ export function plantState(plant,readings,{now=Date.now(),maintenance=false}={})
   }
   const potRows=points.filter(p=>p.w>=emptyFloor&&!spikes.has(p));
   const recent=potRows.slice(-72).map(p=>p.w);
+  const observedLow=cycle.refill?previousDrydownLow(points,{dry,wet,emptyFloor,refillAt:cycle.refill.at,spikes}):null;
+  if(context?.low_weight_g!=null&&observedLow&&observedLow.weight<dry)dry=observedLow.weight;
   const known=dry!==null&&wet!==null&&wet>dry;
   const available=fresh&&!maintenance&&!sensorFault&&!cycle.potRemoved;
   const {reserve,referenceReached}=referenceReserve(available?latest.w:null,dry,wet);
-  const observedLow=cycle.refill?previousDrydownLow(points,{dry,wet,emptyFloor,refillAt:cycle.refill.at,spikes}):null;
   const previousLow=available&&(referenceReached||setupRetired)?observedLow:null;
   const abovePreviousLow=previousLow?latest.w-previousLow.weight:null;
   const percent=reserve===null?null:Math.max(0,Math.min(100,reserve/(wet-dry)*100));
   const usage=observedHighUse(rows,{now,dry});
+  const prediction=drydownPrediction(cycle.segment,{available,target:context?.low_weight_g!=null?dry:observedLow?.weight??dry});
+  const rate=available?(prediction.rate??cycle.twelve.rate??cycle.six.rate):null;
   const state=maintenance?'maintenance':!fresh?'stale':sensorFault?'sensor':cycle.potRemoved?'removed':referenceReached?'reference':percent!==null&&percent<=20?'low':cycle.recent?'refill':'drying';
-  return {state,dry,wet,known,referenceReached,setupRetired,observedLow,previousLow,abovePreviousLow,cycle,latest,fresh,maintenance,sensorFault,emptyFloor,potRows,low:recent.length?Math.min(...recent):null,high:recent.length?Math.max(...recent):null,reserve,percent,angle:percent===null?null:225+percent*2.7,usage,days:reserve!==null&&usage.rate>0?reserve/usage.rate:null,rate:available?(cycle.twelve.rate??cycle.six.rate):null};
+  return {state,context,analysisRows:readings,prediction,dry,wet,known,referenceReached,setupRetired,observedLow,previousLow,abovePreviousLow,cycle,latest,fresh,maintenance,sensorFault,emptyFloor,potRows,low:recent.length?Math.min(...recent):null,high:recent.length?Math.max(...recent):null,reserve,percent,angle:percent===null?null:225+percent*2.7,usage,days:reserve!==null?(prediction.days??(usage.rate>0?reserve/usage.rate:null)):null,rate};
 }
+

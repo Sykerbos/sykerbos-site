@@ -1,4 +1,4 @@
-import {grossWeightFault} from './reading-quality.js?v=2';
+import {grossWeightFault} from './reading-quality.js?v=3';
 export const numberOrNull=v=>v==null||String(v).trim()===''?null:Number.isFinite(Number(v))?Number(v):null;
 // A gross discrepancy needs inspection, not a watering target or automatic tare.
 // Keep ordinary over-full readings visible; this is not a new saturation value.
@@ -35,13 +35,13 @@ export function observedHighUse(readings,{now=Date.now(),dry=null}={}){
     const day=Math.floor(t/dayMs);
     if((day+1)*dayMs>now)continue;
     if(!groups.has(day))groups.set(day,[]);
-    groups.get(day).push({t,w});
+    groups.get(day).push({t,w,excluded:Boolean(r.excluded)});
   }
   const eligible=[];
   for(const [day,points] of groups){
     points.sort((a,b)=>a.t-b.t);
     const pts=points.filter((p,i)=>!i||p.t!==points[i-1].t);
-    if(pts.length<24)continue;
+    if(pts.length<24||pts.some(p=>p.excluded))continue;
     const first=pts[0],last=pts.at(-1),span=(last.t-first.t)/dayMs;
     if(span<22/24||first.t-day*dayMs>3600000||(day+1)*dayMs-last.t>3600000)continue;
     if(dry!==null&&pts.some(p=>p.w<=dry))continue;
@@ -73,3 +73,4 @@ export function directSample(payload,expectedCode,lastSequence=-1){
   if(sequence<=lastSequence)throw Error('The device has not supplied a new sample yet.');
   return {weight,sequence};
 }
+

@@ -1,5 +1,5 @@
 import {detectedRefills} from './drydown-evidence.js?v=1';
-import {transientWeightSpikes} from './reading-quality.js?v=2';
+import {transientWeightSpikes} from './reading-quality.js?v=3';
 const HOUR=3600000,DAY=24*HOUR;
 const val=v=>v==null||String(v).trim()===''?null:Number.isFinite(Number(v))?Number(v):null;
 export function dayBoundaries(start,end){
@@ -18,6 +18,7 @@ function uninterrupted(points,start,end){
  return {first:a,last:b,loss:(a-b)/((end-start)/DAY)};
 }
 export function plantTrendModel(readings,view,{range='cycle'}={}){
+ readings=view.analysisRows??readings;
  const end=view.latest?.t;if(!Number.isFinite(end))return {current:[],previous:[],temperature:[],forecast:[],ticks:[],cycles:[]};
  const run=view.latest.run_id??null;
  const points=(readings||[]).map(r=>({...r,t:Date.parse(r.measured_at||r.created_at),w:val(r.weight_g),temp:val(r.temperature_c)})).filter(p=>(p.run_id??null)===run&&Number.isFinite(p.t)&&p.t<=end&&p.w!==null).sort((a,b)=>a.t-b.t);
@@ -65,13 +66,15 @@ export function plantTrendModel(readings,view,{range='cycle'}={}){
   // hands over to the recent trend at the end of the earlier cycle.
   for(let i=1;i<forecast.length;i++)forecast[i].w=Math.min(forecast[i].w,forecast[i-1].w);
  }
+ if((!forecast.length||view.context)&&range==='cycle'&&view.prediction?.points.length){forecast=view.prediction.points;method='adaptive-recent';}
  const temperature=past.filter(p=>p.temp!==null&&p.temp>=-55&&p.temp<85);
  const temperatures=temperature.map(p=>p.temp);
  let tempLo=temperatures.length?Math.floor(Math.min(...temperatures)-.5):0,tempHi=temperatures.length?Math.ceil(Math.max(...temperatures)+.5):1;
  if(tempHi-tempLo<6){const mid=(tempHi+tempLo)/2;tempLo=Math.floor(mid-3);tempHi=tempLo+6;}
- const weights=[...pot.map(p=>p.w),...forecast.map(p=>p.w)];
+ const weights=[...pot.map(p=>p.w),...forecast.flatMap(p=>[p.low??p.w,p.high??p.w])];
  for(const reference of [view.dry,view.wet])if(reference!==null&&Number.isFinite(reference))weights.push(reference);
  let lo=weights.length?Math.floor(Math.min(...weights)):0,hi=weights.length?Math.ceil(Math.max(...weights)):1;if(hi-lo<1)hi=lo+1;
  const plotEnd=forecast.at(-1)?.t??end;
  return {current,previous,temperature,forecast,spikes,cycles,emptyFloor:view.emptyFloor,lo,hi,tempLo,tempHi,start:past[0]?.t??start,end,plotEnd,refill:last,previousRefill,method,potCount:pot.length,ticks:dayBoundaries(past[0]?.t??start,plotEnd)};
 }
+

@@ -46,7 +46,7 @@ assert.equal(dial.full,629);
 assert.ok(dial.angle>225&&dial.angle<=258);
 assert.equal(dial.slowed,true);
 assert.equal(dial.newLow,false);
-assert.equal(plantDrydownGauge(below,null).angle,null);
+assert.equal(plantDrydownGauge(below,null).mode,'pace');
 const lower=Array.from({length:144},(_,i)=>({...sample.history.at(-1),
   measured_at:new Date(demoNow+(i+1)*1200000).toISOString(),weight_g:519.6-(i+1)*.034}));
 const newLow=plantState(sample,[...sample.history,...lower],{now:Date.parse(lower.at(-1).measured_at)});
@@ -88,11 +88,11 @@ assert.equal(interrupted.previousLow,null);
 assert.equal(interrupted.percent,null);
 assert.ok(interrupted.rate>0);
 const missingLowDial=plantDrydownGauge(interrupted,629);
-assert.equal(missingLowDial.angle,null);
-assert.equal(missingLowDial.label,Math.round(interrupted.latest.w)+' g');
+assert.equal(missingLowDial.mode,'pace');assert.ok(Number.isFinite(missingLowDial.angle));
+assert.equal(missingLowDial.label,interrupted.rate.toFixed(1)+' g/day');
 assert.equal(missingLowDial.low,null);assert.equal(missingLowDial.full,629);
-assert.equal(missingLowDial.title,'Dry-down');
-assert.equal(missingLowDial.caption,'drying down');
+assert.equal(missingLowDial.title,'Dry-down pace');
+assert.equal(missingLowDial.caption,'measured weight loss');
 assert.equal(plantDrydownGauge(stale,629).label,'Offline');
 assert.equal(plantDrydownGauge(removed,629).label,'Pot off');
 assert.equal(plantDrydownGauge(offline,629).label,'Paused');
@@ -120,3 +120,4 @@ assert.ok(faultTrend.cycles.every(c=>c.startWeight!==5891.5));
 const recovered=plantState(faultPlant,[...faultRows,row(-20,610)],{now:now+20*60000});
 assert.equal(recovered.sensorFault,false);
 assert.equal(faultRows.at(-1).weight_g,5891.5); // Raw history stays intact.
+

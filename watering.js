@@ -1,4 +1,4 @@
-import {waterPlan,numberOrNull,localReadingUrl,directSample,wateringWeightProblem} from './watering-model.js?v=6';
+import {waterPlan,numberOrNull,localReadingUrl,directSample,wateringWeightProblem} from './watering-model.js?v=7';
 const $=s=>document.querySelector(s),params=new URLSearchParams(location.search),demo=params.get('demo')==='1';
 let current=null,dry=null,wet=null,deviceCode='',running=false,baseline=null,lastWeight=null,lastSampleAt=0,lastSequence=-1,endpoint=null,pollTimer=null,controller=null,connected=false,storageKey=null,connectionGeneration=0,addressKey=null;
 let connectionStore=null,remoteSavedUrl=null,savingConnection=false,saveRetryAt=0;
@@ -262,8 +262,13 @@ $('#save-full-weight').addEventListener('click',async()=>{
     if(!demo){
       if(!connectionStore)throw Error('Plant connection is unavailable.');
       const context=connectionStore;
+      if(context.plant?.measurement_context){
+        const {saveMeasurementContext}=await import('./plant-context.js?v=1');
+        context.plant=await saveMeasurementContext(context.client,context.plant,{...context.plant.measurement_context,full_weight_g:weight});
+      }else{
       const {data,error}=await context.client.from('plants').update({learned_saturated_g:weight,provisional_saturated_g:weight}).eq('id',context.plantId).eq('user_id',context.userId).eq('device_id',context.deviceId).select('id').maybeSingle();
       if(error||!data)throw error||Error('No plant was updated.');
+      }
     }
     wet=weight;current=lastWeight;amount.value='0';
     $('#reference-note').textContent=`Saturated weight ${weight} g · saved after your drained-pot confirmation.`;
@@ -316,7 +321,7 @@ async function init(){
     setContext({nickname:'Kitchen Basil · watering example',code:'DemoTile',mass:615,low:610,high:params.get('first')==='1'?null:735,dailyLoss:18.6,experimental:true});
     tareSupported=true;receive(params.get('zero')==='1'?-5:615);return;
   }
-  const [{supabase},{plantState},{saveWateringWeight}]=await Promise.all([import('./supabase-client.js'),import('./plant-state.js?v=7'),import('./watering-handoff.js?v=1')]);
+  const [{supabase},{plantState},{saveWateringWeight},{contextReferences}]=await Promise.all([import('./supabase-client.js'),import('./plant-state.js?v=8'),import('./watering-handoff.js?v=1'),import('./plant-context.js?v=1')]);
   persistLiveWeight=saveWateringWeight;
   const {data:{session}}=await supabase.auth.getSession();
   if(!session){location.replace('account.html');return;}
@@ -331,11 +336,12 @@ async function init(){
   if(readingError)throw Error('The planning reference could not be loaded.');
   const reading=latest?.[0];
   handoffContext={userId:session.user.id,plantId:id,deviceId:device.id,deviceCode:device.device_code,runId:reading?.run_id??null};
-  connectionStore={client:supabase,plantId:id,userId:session.user.id,deviceId:device.id};
+  connectionStore={client:supabase,plantId:id,userId:session.user.id,deviceId:device.id,plant};
   const savedConnection=plant.live_connection?.device_id===device.id?plant.live_connection.url:null;
+  const references=contextReferences(plant);
   const valid=v=>numberOrNull(v)!==null;
-  const learnedDry=valid(plant.learned_dry_g),confirmedWet=valid(plant.learned_saturated_g)&&Number(plant.learned_saturated_g)>0;
-  setContext({nickname:plant.nickname||plant.common_name||'Your plant',code:device.device_code,mass:reading?.weight_g,low:learnedDry?plant.learned_dry_g:null,high:confirmedWet?plant.learned_saturated_g:null,dailyLoss:null,usage:null,stamp:reading?.measured_at||reading?.created_at,key:'sykerbosWaterTarget:'+session.user.id+':'+id,savedConnection});
+  const learnedDry=valid(references.learned_dry_g),confirmedWet=valid(references.learned_saturated_g)&&Number(references.learned_saturated_g)>0;
+  setContext({nickname:plant.nickname||plant.common_name||'Your plant',code:device.device_code,mass:reading?.weight_g,low:learnedDry?references.learned_dry_g:null,high:confirmedWet?references.learned_saturated_g:null,dailyLoss:null,usage:null,stamp:reading?.measured_at||reading?.created_at,key:'sykerbosWaterTarget:'+session.user.id+':'+id,savedConnection});
   if($('#device-url').value){
     try{beginConnection($('#device-url').value.trim());}catch(error){$('#connection-help').textContent=error.message;}
   }else{message('Setup needed');$('#pour-message').textContent='Connect your tile once to enable live watering.';}
@@ -361,3 +367,4 @@ async function init(){
 
 }
 init().catch(error=>{$('#page-error').textContent=error.message;$('#page-error').hidden=false;$('#plant-name').textContent='Choose a plant to plan watering.';});
+

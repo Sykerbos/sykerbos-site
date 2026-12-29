@@ -7,7 +7,7 @@
   <title>Plant — Sykerbos</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="app.css">
-  <link rel="stylesheet" href="plant.css?v=20261122-radial">
+  <link rel="stylesheet" href="plant.css?v=20261229-adaptive">
   <link rel="stylesheet" href="herbarium-physiology.css?v=1">
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png">
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -102,6 +102,19 @@
             <a class="button" id="water-vytile-button" href="watering.html" style="margin-top:20px">Water VyTile →</a>
             <div class="confidence-row"><span>Data source</span><strong id="plant-device-label">VyTile</strong></div>
           </article>
+          <details class="panel context-settings">
+            <summary>Pot or location changed?</summary>
+            <p id="context-current">Earlier readings stay in your history.</p>
+            <form id="context-form">
+              <label>Change<select id="context-reason"><option value="repotted">Repotted</option><option value="moved">Moved to a new location</option><option value="references">Update reference weights</option></select></label>
+              <label>Measurements from<input id="context-start" type="datetime-local" required></label>
+              <label>Drained full weight · g <span>(optional)</span><input id="context-full" type="number" min="1" step="0.1" inputmode="decimal"></label>
+              <label>Established low · g <span>(optional)</span><input id="context-low" type="number" min="1" step="0.1" inputmode="decimal"></label>
+              <label><input id="context-drained" type="checkbox"> Any full weight entered is from the fully drained pot</label>
+              <button class="button" id="context-save" type="submit">Save new conditions</button>
+              <p id="context-result" role="status"></p>
+            </form>
+          </details>
         </aside>
       </div>
 
@@ -200,6 +213,7 @@
   </nav>
 
   <script type="module" src="herbarium-physiology.js?v=1"></script>
-  <script type="module" src="plant.js?v=20261206-recovery"></script>
+  <script type="module" src="plant.js?v=20261229-adaptive"></script>
 </body>
 </html>
+

@@ -12,7 +12,7 @@ export function transientWeightSpikes(points,{dry=null,wet=null,emptyFloor=50}={
   const excluded=new Set();
   // Flag gross offsets immediately, including the newest sample. Waiting for
   // a following sample would briefly turn a sensor fault into an irrigation.
-  for(const point of points)if(grossWeightFault(weight(point),wet))excluded.add(point);
+  for(const point of points)if(point.excluded||grossWeightFault(weight(point),wet))excluded.add(point);
   for(let i=1;i<points.length-1;i++){
     const a=points[i-1],b=points[i],c=points[i+1];
     if((a.run_id??null)!==(b.run_id??null)||(c.run_id??null)!==(b.run_id??null))continue;
@@ -24,3 +24,4 @@ export function transientWeightSpikes(points,{dry=null,wet=null,emptyFloor=50}={
   }
   return excluded;
 }
+

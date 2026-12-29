@@ -10,3 +10,6 @@
 .collection-reserve i{position:absolute;inset:0;transform:rotate(var(--angle));z-index:2}
 .collection-reserve i:before{content:"";position:absolute;left:50%;top:1px;transform:translateX(-50%);width:9px;height:9px;border:2px solid #17342c;border-radius:50%;background:white}
 .collection-reserve[data-known="false"] i{display:none}
+
+
+.collection-forecast{font-size:.875rem;line-height:1.4;margin:6px 0 0;color:var(--muted)}
