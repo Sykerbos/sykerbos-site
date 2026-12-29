@@ -97,6 +97,7 @@ function render(){
   const displayRows=demo?rows:wateringDisplayRows({userId:plant.user_id,plantId:plant.id,deviceId:device.id,deviceCode:device.device_code},rows);
   const view=plantState(plant,displayRows,{maintenance}),cycle=view.cycle;
   $('#context-current').textContent=view.context?'Current conditions since '+new Date(view.context.start).toLocaleString()+'. Earlier readings remain in history.':'Earlier readings stay in your history.';
+  if(view.context?.reference_basis){const b=view.context.reference_basis;$('#context-current').textContent+=` Manual reference ${fmt(b.manual_low_g)}–${fmt(b.manual_full_g)} g; mapped to this tile by ${fmt(b.offset_g)} g.`;}
   $('#plant-status').textContent=maintenance?'Maintenance':view.fresh?'Connected':'Last seen '+age(view.latest?.t);
   if(view.fresh&&view.sensorFault&&!maintenance)$('#plant-status').textContent='Check tile';
   $('#plant-status').className='status '+(maintenance?'offline':view.fresh?'good':'learning');
@@ -141,8 +142,8 @@ function render(){
 
   if(view.context?.low_weight_g!==null&&view.context?.low_weight_g!==undefined&&view.wet!==null){
     $('#plant-projected-label').textContent='To established low';
-    $('#plant-projected-days').textContent=view.prediction.days===null?'Not estimated':fmt(view.prediction.days)+' days';
-    $('#plant-projected-note').textContent=view.reserve===null?'At or below the established low':`${fmt(view.reserve)} g ≈ ${fmt(view.reserve,0)} ml above low${view.prediction.dayRange?' · working range '+fmt(view.prediction.dayRange[0])+'–'+fmt(view.prediction.dayRange[1])+' days':''}`;
+    $('#plant-projected-days').textContent=view.prediction.days===null?'Not estimated':view.prediction.confidence==='provisional'?'~'+fmt(view.prediction.days,0)+' days':fmt(view.prediction.days)+' days';
+    $('#plant-projected-note').textContent=view.reserve===null?'At or below the established low':`${fmt(view.reserve)} g ≈ ${fmt(view.reserve,0)} ml above low${view.prediction.dayRange?' · working range '+fmt(view.prediction.dayRange[0])+'–'+fmt(view.prediction.dayRange[1])+' days':''} · ${view.prediction.confidence}`;
   }else if(view.prediction.points.length){
     const forecast=view.prediction.points.at(-1);
     $('#plant-projected-label').textContent=`Next ${view.prediction.horizon} hours`;
